@@ -56,6 +56,11 @@ def setup_logging(
     logger = logging.getLogger()
     logger.setLevel(numeric_level)
 
+    # HTTPX logs every request at INFO; reserve that noise for DEBUG runs.
+    logging.getLogger("httpx").setLevel(
+        logging.WARNING if numeric_level == logging.INFO else numeric_level
+    )
+
     # Remove existing handlers to avoid duplicates
     if logger.hasHandlers():
         logger.handlers.clear()

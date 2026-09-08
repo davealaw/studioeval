@@ -30,6 +30,27 @@ class TestLoggingSetup:
         logger = logging.getLogger()
         assert logger.level == logging.DEBUG
 
+    def test_httpx_request_logging(self, capsys, tmp_path, monkeypatch):
+        http_logger = logging.getLogger("httpx")
+        monkeypatch.setattr(http_logger, "level", logging.NOTSET)
+        log_file = tmp_path / "http.log"
+
+        # Reconfiguration must restore diagnostics and quiet them again.
+        for level in ("INFO", "DEBUG", "INFO", "WARNING", "ERROR"):
+            setup_logging(log_level=level, log_file=str(log_file))
+            http_logger.info("HTTP Request: HEAD https://example.com 404 Not Found")
+            http_logger.debug("HTTP diagnostics")
+            http_logger.warning("HTTP warning")
+            http_logger.error("HTTP error")
+            logging.getLogger(__name__).info("Evaluation complete")
+
+            for output in (capsys.readouterr().err, log_file.read_text()):
+                assert ("HTTP Request:" in output) == (level == "DEBUG")
+                assert ("HTTP diagnostics" in output) == (level == "DEBUG")
+                assert ("HTTP warning" in output) == (level != "ERROR")
+                assert "HTTP error" in output
+                assert ("Evaluation complete" in output) == (level in ("INFO", "DEBUG"))
+
     def test_setup_logging_error_level(self):
         """Test logging setup with ERROR level."""
         setup_logging(log_level="ERROR")

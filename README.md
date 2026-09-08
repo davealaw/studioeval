@@ -73,8 +73,13 @@ studioeval/
 ```bash
 git clone <repository-url>
 cd StudioEval
-pip install -e .
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev]'
 ```
+
+Activate `.venv` in each new terminal before running StudioEval. Run tests with
+`python -m pytest` so the application and tests use the same Python 3.14 environment.
 
 ### 2. Start LM Studio
 

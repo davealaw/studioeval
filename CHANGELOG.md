@@ -7,14 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- 
+## [0.8.3] - 2026-09-08
 
 ### Changed
-- 
+- Standardized local development on Python 3.14 with `.python-version`, project-local virtual environment instructions, and Python 3.14 CI coverage.
+- Updated dependency requirements to Datasets 5.0.1+, Hugging Face Hub 1.29.0+ (below 2.0), and LM Studio 1.5.0+. Validated with Python 3.14.6 and Hugging Face Hub 1.30.0.
+- Test commands and mypy now use the active Python environment rather than a separately selected interpreter or a fixed Python 3.10 type-checking target.
 
 ### Fixed
-- 
+- Declared the required LM Studio client dependency and included the CLI, version module, and nested dataset evaluator packages in installations.
+- Suppressed routine HTTPX request logs at the default INFO level while preserving warnings, errors, and full diagnostics with `--log-level DEBUG`. Dataset downloads and online update checks remain enabled.
+
+### Validation
+- Python 3.14 test suite, Ruff checks, and mypy passed; ARC and LogiQA downloaded and loaded successfully from a fresh cache with HTTP diagnostics enabled.
 
 ## [0.8.2] - 2025-11-12
 
@@ -149,7 +154,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Performance metrics and timing statistics
 - Reproducible evaluations with seed support
 
-[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.8.3...HEAD
+[0.8.3]: https://github.com/davealaw/StudioEval/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/davealaw/StudioEval/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/davealaw/StudioEval/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/davealaw/StudioEval/compare/v0.7.0...v0.8.0
