@@ -1,10 +1,18 @@
 import logging
-from typing import Any
+from typing import Any, Literal
 
 try:
     import lmstudio
 except ImportError:  # pragma: no cover
     lmstudio = None  # type: ignore[assignment]
+else:
+    from lmstudio import _sdk_models
+
+    # ponytail: SDK 1.5.0 omits YUZU; remove when the SDK supports it natively.
+    # Extend the enum before msgspec caches metadata schemas on first decode.
+    _sdk_models.ModelCompatibilityType = (
+        _sdk_models.ModelCompatibilityType | Literal["yuzu"]
+    )
 
 from config.comm_config import get_comm_config
 

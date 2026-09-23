@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-09-23
+
+### Fixed
+
+- Changed the default and example `topKSampling` from 0 to 1 to avoid Splash (YUZU) rejecting the disabled sentinel. Temperature remains 0.0 for greedy benchmarking; existing communication configs must update any explicit top-k of 0 to use Splash.
+- Added startup compatibility for YUZU model metadata in LM Studio Python SDK 1.5.0, fixing `Invalid enum value 'yuzu'` during model discovery and response decoding without disabling metadata validation.
+
 ## [0.8.3] - 2026-09-08
 
 ### Changed
@@ -154,7 +161,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Performance metrics and timing statistics
 - Reproducible evaluations with seed support
 
-[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.8.4...HEAD
+[0.8.4]: https://github.com/davealaw/StudioEval/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/davealaw/StudioEval/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/davealaw/StudioEval/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/davealaw/StudioEval/compare/v0.8.0...v0.8.1

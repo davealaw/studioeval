@@ -248,9 +248,9 @@ class TestConfigDefaults:
         gen_params = DEFAULT_CONFIG["GENERATION_PARAMS"]
 
         # Test reasonable defaults
-        assert 0.0 <= gen_params["temperature"] <= 2.0
+        assert gen_params["temperature"] == 0.0
         assert 0.0 <= gen_params["topPSampling"] <= 1.0
-        assert gen_params["topKSampling"] >= 0
+        assert gen_params["topKSampling"] == 1
         assert gen_params["repeatPenalty"] >= 1.0
         assert gen_params["maxTokens"] > 0
 

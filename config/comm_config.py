@@ -10,7 +10,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "GENERATION_PARAMS": {
         "temperature": 0.0,
         "topPSampling": 1.0,
-        "topKSampling": 0,
+        "topKSampling": 1,  # Greedy decoding; Splash requires an integer from 1 to 32.
         "repeatPenalty": 1.00,
         "maxTokens": 2000,  # default 512
     },

@@ -196,12 +196,28 @@ Configure LM Studio communication parameters:
   "GENERATION_PARAMS": {
     "temperature": 0.0,
     "topPSampling": 1.0,
-    "topKSampling": 0,
+    "topKSampling": 1,
     "repeatPenalty": 1.00,
     "maxTokens": 2000
   }
 }
 ```
+
+The defaults use greedy decoding (`temperature: 0.0`, `topKSampling: 1`).
+Splash (YUZU) requires an integer top-k from 1 to 32 and does not support
+`0` to disable top-k filtering. At temperature zero, changing top-k from
+disabled to 1 should preserve greedy token selection.
+
+Existing files passed with `--comm-config` override these defaults: change any
+explicit `topKSampling: 0` to `1` when using Splash. To enable sampling, set a
+positive temperature and a top-k greater than 1 supported by the backend.
+
+LM Studio Python SDK 1.5.0 also rejects `format: "yuzu"` in model metadata,
+including metadata returned after a successful generation. StudioEval adds
+`yuzu` to the SDK's accepted formats at startup, preserving validation of other
+fields and formats. This temporary compatibility fix uses an internal SDK type
+and can be removed once the SDK supports YUZU natively. Restart StudioEval after
+updating; no edits to installed SDK files are needed.
 
 ## 🎛️ Command Line Options
 

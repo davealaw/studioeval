@@ -3,7 +3,7 @@
   "GENERATION_PARAMS": {
     "temperature": 0.0,
     "topPSampling": 1.0,
-    "topKSampling": 0,
+    "topKSampling": 1,
     "repeatPenalty": 1.00,
     "maxTokens": 2000
   }
