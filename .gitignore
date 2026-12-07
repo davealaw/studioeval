@@ -84,6 +84,7 @@ mock.jsonl
 # Generated CSV files (but not data files)
 /results*.csv
 /output*.csv
+results/
 
 # Documentation builds
 docs/_build/

@@ -20,6 +20,23 @@ def main():
     """Main CLI entry point using refactored evaluation orchestrator."""
     parser = argparse.ArgumentParser(description="Evaluate LLMs via LM Studio")
     parser.add_argument(
+        "--backend",
+        choices=["lmstudio", "openai-compatible"],
+        default="lmstudio",
+        help="Inference backend (default: lmstudio)",
+    )
+    parser.add_argument(
+        "--base-url", help="Compatible API root, including /v1 if required"
+    )
+    parser.add_argument(
+        "--api-key-env", help="Environment variable holding a bearer token"
+    )
+    parser.add_argument(
+        "--output-dir",
+        help="Results directory for compatible runs "
+        "(default: results/openai-compatible/<host>-<port>-<path>)",
+    )
+    parser.add_argument(
         "--version", action="version", version=f"StudioEval {__version__}"
     )
     parser.add_argument("--model", help="Test a specific model ID")
@@ -78,6 +95,52 @@ def main():
 
     # Setup logging and configuration
     setup_logging(log_level=args.log_level, log_file=args.log_file)
+
+    if args.backend == "openai-compatible":
+        from config.openai_config import load_openai_config
+        from core.compatible_evaluator import (
+            default_output_dir,
+            explicit_models,
+            run_compatible_evaluation,
+        )
+        from implementations.openai_compatible_client import OpenAICompatibleClient
+
+        if args.all or args.model_filter or args.model_arch:
+            parser.error(
+                "Compatible mode requires explicit model IDs; "
+                "discovery and filters are unsupported"
+            )
+        if not args.base_url:
+            parser.error("Compatible mode requires --base-url")
+        if args.output_dir is not None and not args.output_dir.strip():
+            parser.error("--output-dir must not be empty")
+        try:
+            models = explicit_models(args.model, args.model_set)
+            config = load_openai_config(args.comm_config)
+            client = OpenAICompatibleClient(args.base_url, config, args.api_key_env)
+            output_dir = args.output_dir or str(default_output_dir(client.base_url))
+            success = run_compatible_evaluation(
+                client,
+                models,
+                output_dir,
+                args.datasets_config,
+                args.sample_size,
+                args.seed,
+                cli_explicit_args,
+                args.raw_duration,
+            )
+        except (OSError, ValueError) as e:
+            logger.error("Compatible evaluation failed: %s", e)
+            success = False
+        if not success:
+            exit(1)
+        return
+
+    if args.base_url or args.api_key_env or args.output_dir:
+        parser.error(
+            "--base-url, --api-key-env and --output-dir "
+            "require --backend openai-compatible"
+        )
 
     if args.comm_config:
         load_comm_config(args.comm_config)

@@ -1,6 +1,6 @@
 # StudioEval
 
-**StudioEval** is a comprehensive, lightweight evaluation framework for benchmarking Large Language Models (LLMs) using [LM Studio](https://lmstudio.ai) as the inference backend. It supports local GGUF models and integrates seamlessly with MLX, llama.cpp, and other inference engines through LM Studio's unified API.
+**StudioEval** is a comprehensive, lightweight evaluation framework for benchmarking Large Language Models (LLMs), with [LM Studio](https://lmstudio.ai) as the default inference backend. It also supports explicitly named models on OpenAI-compatible text Chat Completions servers. The native LM Studio integration supports local GGUF models and MLX, llama.cpp, and other inference engines through LM Studio's unified API.
 
 > **Inspired by [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness)**: StudioEval was created to address lm-eval's limitations with GGUF file handling and lack of MLX support. While it shares a subset of the Hugging Face datasets that lm-eval uses, StudioEval focuses specifically on local inference through LM Studio and implements only a subset of lm-eval's testing features, optimized for this use case.
 
@@ -293,22 +293,148 @@ The model summary CSV:
 - Preserves historical results across multiple evaluation runs
 - Handles models evaluated on different dataset subsets
 
+## OpenAI-compatible servers
+
+Run from the repository root with your server already running. For example, with
+Ollama serving `gpt-oss:20b`:
+
+```bash
+source .venv/bin/activate
+python studioeval.py \
+  --backend openai-compatible \
+  --base-url http://localhost:11434/v1 \
+  --model gpt-oss:20b \
+  --datasets-config examples/run_openai_smoke.json
+```
+
+This runs two existing multiple-choice questions. Replace the URL and model ID
+for another compatible server, including oMLX or Unsloth when its configured
+endpoint exposes text Chat Completions. These servers use the same generic
+client; only Ollama has been live-tested so far. The API root must include any
+required path prefix, such as `/v1`; StudioEval appends `/chat/completions`.
+
+Use `--model-set FILE` instead of `--model` for an explicit batch. No model
+discovery, health probe, load, or unload requests are sent. The server manages
+models. `--all`, `--model-filter`, and `--model-arch` remain LM Studio features.
+Existing commands without `--backend` still use the native LM Studio SDK.
+
+For authentication, set an environment variable in your shell and pass its name
+with `--api-key-env BENCHMARK_API_KEY`. Without that option, no bearer token is
+sent. Tokens are not included in the run record, and credentials in URLs are
+rejected.
+
+Without a communication file, compatible mode now sends the portable native
+benchmark defaults: `temperature: 0.0`, `top_p: 1.0`, and `max_tokens: 2000`.
+These values come from the native default configuration; native behavior is
+unchanged. A communication file's `OPENAI_GENERATION_PARAMS` merges over these
+defaults, so overriding only the token budget keeps the sampling settings.
+The legacy `GENERATION_PARAMS` object is not used for compatible overrides.
+Use `--comm-config examples/communications_openai.json` as an editable example.
+
+An explicit `max_completion_tokens` replaces the default `max_tokens`; do not
+specify both. Set a parameter to JSON `null` to omit it from the request if the
+server/model does not support it. To use server defaults for all three fields,
+set all three to `null`; an empty object keeps StudioEval's defaults.
+Native `topKSampling` and `repeatPenalty` have no direct standard Chat Completions
+equivalents and are not translated. Server-specific equivalents can be supplied
+explicitly when supported. Matching the portable settings improves comparability
+but does not guarantee identical answers across runtimes, quantizations, chat
+templates, reasoning modes, or token-budget implementations.
+Invalid generic configuration fails rather than silently falling back.
+The dataset `--seed` controls sampling, not model-generation determinism.
+
+The default connection/read timeout is 180 seconds **per request**, with no
+overall benchmark time limit. Requests uses a read-inactivity timeout, not a
+total request deadline. Because this backend requests non-streaming answers, a
+server may send nothing while a model generates a long response. A two-sample
+run can succeed while a longer run encounters a slow question.
+To allow 600 seconds instead, pass a JSON file containing `{"timeout": 600}` with
+`--comm-config`, or change `timeout` in your existing file. A timeout-only file
+keeps the default generation settings above. Increasing this setting cannot fix a server crash,
+disconnection, or a timeout enforced by the server itself. Check the serving
+application's logs if failures persist. Failed runs do not resume automatically.
+
+Accuracy uses the same prompts and answer parsers as the native integration.
+Completed responses with empty or null content and `finish_reason: "length"` or
+`"stop"` count as unanswered (incorrect) and evaluation continues, just as with
+empty native output. Reasoning content is never used as a substitute answer.
+If a length-limited response contains answer text, the existing parser scores
+that text normally. Incorrect and unparseable answers also count as incorrect.
+API failures, malformed responses, unsupported output, and empty responses
+without a normal completion reason still fail the affected model, preserve
+completed dataset results as partial, and produce a nonzero exit status.
+Answers already received for the dataset in progress are discarded; rerun the
+model to evaluate that dataset again. Other explicitly listed models still run. Streaming, tool calls, content arrays, and
+the Responses API are outside this backend's scope.
+
+The backend differences that remain are:
+
+| Behavior | Native LM Studio | OpenAI-compatible |
+| --- | --- | --- |
+| Dataset prompts, sampling, parsers, accuracy calculation | Shared evaluators | Same evaluators |
+| Completed empty answer, including token-limit exhaustion | Counts as incorrect; continues | Same for `stop`/`length`, including null content |
+| Generation settings | Native defaults include `maxTokens: 2000`, temperature 0, top-p 1, top-k 1, repeat penalty 1 | Matching portable defaults: `max_tokens: 2000`, temperature 0, top-p 1; explicit overrides supported |
+| Request timeout | SDK behavior; the legacy config's `timeout` is not passed to `model.respond` | Explicit HTTP connection/read timeout, default 180 seconds |
+| Transport/server errors | Existing adapter logs caught SDK/OS errors and returns an empty answer | Stops the affected model; records failure rather than scoring an outage |
+| Dataset errors or no scored questions | Legacy handling may omit a failed dataset and continue | Fails the affected model to prevent an incomplete overall score |
+| Unsupported response forms | SDK response handling | Tool/function calls and content arrays fail; empty filtered or unexplained responses fail |
+| Model selection and lifecycle | Discovery, filtering, loading, unloading | Explicit IDs; server manages loading and unloading |
+| Speed | SDK measurement | `N/A`; no comparable standard generation-speed measurement |
+| Reports | Existing files and model-summary updates | Separate run directories; failed models excluded from the completed summary |
+
+These failure-policy differences preserve the existing native behavior while
+making generic infrastructure failures explicit. A token-limit completion is a
+scoring outcome, not an infrastructure failure.
+
+Results are written under `results/openai-compatible/<host>-<port>-<path>`,
+relative to the current directory, so each endpoint gets its own folder; the
+example above uses `results/openai-compatible/localhost-11434-v1`. Pass
+`--output-dir PATH` to choose another location, for example to group an
+experiment. A chosen directory must be empty on first use; OS metadata files
+(`.DS_Store`, `Thumbs.db`, `desktop.ini`) and `.gitkeep` are ignored. Each output
+directory is bound to the endpoint that first used it, and each invocation
+creates a unique subdirectory containing:
+
+- `run.json`: requested configuration, model IDs, run status, and failures.
+- `model-0.csv`, `model-1.csv`, etc.: completed dataset results for each model
+  (created only once a dataset completes).
+- `model_accuracy_summary.csv`: only fully completed models from that run.
+
+Older runs and existing native LM Studio reports are preserved. Generic tokens/sec
+is `N/A` in logs and blank in CSVs; missing token usage never prevents scoring.
+Elapsed time is reported but is not a generation-throughput measurement. Use
+separate experiment directories when changing runtimes or model artifacts at the
+same URL; record versions, quantization, context, reasoning, and chat-template
+settings when comparing accuracy. The API may not expose or honor every setting.
+
 ## 🧪 Testing
 
 StudioEval includes a comprehensive test suite:
 
+CI enforces at least **80% overall line coverage** on the full suite
+(`python -m pytest --cov-fail-under=80`). Coverage is reported on every run, but
+running a single file or test does not fail on the overall floor.
+
 ```bash
+# From the repository root, activate the project environment
+source .venv/bin/activate
+
 # Run all tests
-pytest
+python -m pytest
 
 # Run specific test categories  
-pytest -m unit           # Unit tests only
-pytest -m integration    # Integration tests only
-pytest -m e2e           # End-to-end tests only
+python -m pytest -m unit           # Unit tests only
+python -m pytest -m integration    # Integration tests only
+python -m pytest -m e2e            # End-to-end tests only
 
 # Run with coverage
-pytest --cov --cov-report=html
+python -m pytest --cov --cov-report=html
 ```
+
+If collection fails with `ModuleNotFoundError: No module named 'hypothesis'`,
+check that `.venv` is activated. A bare `pytest` command may resolve to a global
+installation with different dependencies. If the activated environment is missing
+test dependencies, install them with `python -m pip install -e '.[dev]'`.
 
 ## 🔧 Development
 

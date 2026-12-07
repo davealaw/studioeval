@@ -1,0 +1,9 @@
+[
+  {
+    "eval_type": "custom_mcq",
+    "dataset_path": "eval_datasets/custom/data/creative_writing_mcq_dataset.jsonl",
+    "dataset_name": "creative_writing_mcq",
+    "sample_size": 2,
+    "seed": 42
+  }
+]

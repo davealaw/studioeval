@@ -61,7 +61,7 @@ class EvaluationResult:
         correct: int,
         total: int,
         skipped: int = 0,
-        tok_per_sec: float = 0.0,
+        tok_per_sec: Optional[float] = 0.0,
     ):
         self.dataset = dataset
         self.correct = correct

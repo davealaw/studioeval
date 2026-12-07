@@ -20,6 +20,11 @@ from utils.timing_utils import format_duration
 logger = logging.getLogger(__name__)
 
 
+def _format_speed(speed: Optional[float]) -> str:
+    """Format a tokens/sec value, showing N/A when it was not measured."""
+    return "N/A" if speed is None else f"{speed:.2f}"
+
+
 class EvaluationOrchestrator:
     """Orchestrates the full evaluation pipeline."""
 
@@ -174,7 +179,6 @@ class EvaluationOrchestrator:
 
         start_time = time.time()
         results: list[dict[str, Any]] = []
-        total_tokens_per_sec: float = 0.0
 
         # Evaluate each dataset (configuration already validated at orchestrator level)
         for dataset_config in datasets_to_run:
@@ -189,7 +193,6 @@ class EvaluationOrchestrator:
 
             if result:
                 results.append(result)
-                total_tokens_per_sec += result["tok_per_sec"]
 
                 logger.info(
                     "✅ "
@@ -199,12 +202,17 @@ class EvaluationOrchestrator:
                 logger.info(
                     "📊 "
                     f"{result['dataset']} average response tokens/sec: "
-                    f"{result['tok_per_sec']:.2f}\n"
+                    f"{_format_speed(result['tok_per_sec'])}\n"
                 )
 
-        # Calculate metrics for summaries
+        # Calculate metrics for summaries. A dataset without a speed measurement
+        # (the SDK may report none) is left out of the average rather than
+        # counted as zero; with no measurements at all the average is unavailable.
         elapsed_time = time.time() - start_time
-        avg_tokens_per_sec = total_tokens_per_sec / len(results) if results else 0.0
+        speeds = [r["tok_per_sec"] for r in results if r["tok_per_sec"] is not None]
+        avg_tokens_per_sec: Optional[float] = (
+            sum(speeds) / len(speeds) if speeds else (None if results else 0.0)
+        )
 
         # Save results and log summary
         self._save_results(results)
@@ -219,7 +227,7 @@ class EvaluationOrchestrator:
             model_id=model_id,
             results=results,
             start_time=start_time,
-            total_tokens_per_sec=total_tokens_per_sec,
+            avg_tokens_per_sec=avg_tokens_per_sec,
             raw_duration=raw_duration,
         )
 
@@ -424,6 +432,7 @@ class EvaluationOrchestrator:
         sample_size: int = 0,
         seed: int = 42,
         cli_explicit_args: Optional[set[str]] = None,
+        strict: bool = False,
         **cli_kwargs: Any,
     ) -> Optional[dict[str, Any]]:
         """
@@ -466,9 +475,12 @@ class EvaluationOrchestrator:
                 model_id=model_id,
                 dataset_path=dataset_path,
                 dataset_name=dataset_name,
+                model_client=self.model_manager.client,
                 **kwargs,
             )
         except (RuntimeError, ValueError, OSError, KeyError, TypeError) as e:
+            if strict:
+                raise
             logger.error(f"Failed to evaluate {dataset_name}: {e}")
             return None
 
@@ -498,7 +510,7 @@ class EvaluationOrchestrator:
         model_id: str,
         results: list[dict[str, Any]],
         start_time: float,
-        total_tokens_per_sec: float,
+        avg_tokens_per_sec: Optional[float],
         raw_duration: bool = False,
     ) -> None:
         """Log evaluation summary statistics."""
@@ -521,11 +533,11 @@ class EvaluationOrchestrator:
             if total_questions > 0
             else 0.0
         )
-        avg_tokens_per_sec = total_tokens_per_sec / len(results) if results else 0.0
 
         logger.info(f"📊 Overall accuracy: {overall_accuracy}%")
         logger.info(
-            f"📊 Overall average response tokens per second: {avg_tokens_per_sec:.2f}"
+            "📊 Overall average response tokens per second: "
+            f"{_format_speed(avg_tokens_per_sec)}"
         )
 
     def _save_model_accuracy_summary(
@@ -533,7 +545,7 @@ class EvaluationOrchestrator:
         model_id: str,
         results: list[dict[str, Any]],
         elapsed_time: float,
-        avg_tokens_per_sec: float,
+        avg_tokens_per_sec: Optional[float],
         raw_duration: bool = False,
     ) -> None:
         """Save or update model accuracy summary CSV with dynamic columns."""
@@ -564,7 +576,9 @@ class EvaluationOrchestrator:
             "model": model_id,
             "overall": overall_accuracy,
             "time": time_str,
-            "tokens": round(avg_tokens_per_sec, 2),
+            "tokens": None
+            if avg_tokens_per_sec is None
+            else round(avg_tokens_per_sec, 2),
         }
 
         # Add dataset accuracies

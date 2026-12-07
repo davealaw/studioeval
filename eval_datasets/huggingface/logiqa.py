@@ -3,7 +3,7 @@ import time
 
 from tqdm import tqdm
 
-from models.model_handling import query_model
+from models.inference import add_token_speed, query_model
 from utils.data_loading import load_dataset_with_config
 from utils.text_parsing import extract_letter
 
@@ -18,6 +18,8 @@ def evaluate_logiqa(
     split="validation",
     seed=42,
     sample_size=100,
+    *,
+    model_client=None,
 ):
     """
     Evaluate the LogiQA (logical comprehension problems) dataset with a language model.
@@ -78,9 +80,9 @@ def evaluate_logiqa(
 
         # Query model
         model_output, stats = query_model(
-            full_prompt, model_key=model_id, current=total
+            full_prompt, model_key=model_id, current=total, client=model_client
         )
-        tokens_per_second_total += stats["tokens_per_second"]
+        tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
 
         # Gather results
         predicted = extract_letter(model_output)
@@ -105,5 +107,7 @@ def evaluate_logiqa(
         "total": total,
         "skipped": skipped,
         "accuracy": round((correct / total * 100), 2) if total > 0 else 0.0,
-        "tok_per_sec": tokens_per_second_total / total if total > 0 else 0,
+        "tok_per_sec": None
+        if tokens_per_second_total is None
+        else (tokens_per_second_total / total if total > 0 else 0),
     }

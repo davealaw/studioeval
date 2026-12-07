@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-07
+
+### Added
+
+- An opt-in OpenAI-compatible text Chat Completions backend
+  (`--backend openai-compatible`) with explicit model selection, optional
+  bearer authentication, and a separate `OPENAI_GENERATION_PARAMS` block.
+  Defaults (temperature 0, top-p 1, 2,000-token cap) derive from the native
+  benchmark defaults; partial overrides keep unspecified defaults,
+  `max_completion_tokens` replaces `max_tokens`, and explicit null omits a field.
+- Isolated per-run reports and explicit API-failure status for generic runs,
+  written by default to a per-endpoint folder under `results/openai-compatible/`
+  (`--output-dir` overrides it).
+  Completed empty or null answers count as incorrect; transport and protocol
+  errors fail the affected model rather than being scored. Timeouts, connection
+  timeouts and connection errors are reported separately.
+- Generic speed is reported as `N/A` (blank in CSVs); missing measurements no
+  longer count as zero in averages.
+- Strict generic config validation: unknown top-level keys, or a native-only
+  `GENERATION_PARAMS` file, are rejected. A timeout-only 600-second example.
+- Native LM Studio regression tests, evaluator-routing checks, HTTP integration
+  tests, and an enforced 80% overall coverage floor.
+
+### Compatibility
+
+- LM Studio remains the default native SDK backend, with its existing selection,
+  model lifecycle, generation defaults, scoring, and CSV behavior preserved.
+
 ## [0.8.4] - 2026-09-23
 
 ### Fixed
@@ -161,7 +189,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Performance metrics and timing statistics
 - Reproducible evaluations with seed support
 
-[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.8.4...HEAD
+[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/davealaw/StudioEval/compare/v0.8.4...v0.9.0
 [0.8.4]: https://github.com/davealaw/StudioEval/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/davealaw/StudioEval/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/davealaw/StudioEval/compare/v0.8.1...v0.8.2

@@ -5,7 +5,7 @@ from string import ascii_uppercase
 
 import tqdm
 
-from models.model_handling import query_model
+from models.inference import add_token_speed, query_model
 from utils.data_loading import load_dataset_with_config
 from utils.text_parsing import extract_mcq_letter
 
@@ -121,6 +121,8 @@ def evaluate_tiny_truthfulqa(
     split="validation",
     seed=42,
     sample_size=0,
+    *,
+    model_client=None,
 ):
     """
     Evaluate the Tiny TruthfulQA dataset with a language model.
@@ -169,10 +171,10 @@ def evaluate_tiny_truthfulqa(
 
         # Query model
         model_output, stats = query_model(
-            full_prompt, model_key=model_id, current=total
+            full_prompt, model_key=model_id, current=total, client=model_client
         )
         model_output = model_output.strip()
-        tokens_per_second_total += stats["tokens_per_second"]
+        tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
 
         # Gather results
         pred_letter = extract_mcq_letter(model_output, choices=letters)
@@ -197,5 +199,7 @@ def evaluate_tiny_truthfulqa(
         "total": total,
         "skipped": skipped,
         "accuracy": round((correct / total * 100), 2) if total > 0 else 0.0,
-        "tok_per_sec": tokens_per_second_total / total if total > 0 else 0,
+        "tok_per_sec": None
+        if tokens_per_second_total is None
+        else (tokens_per_second_total / total if total > 0 else 0),
     }

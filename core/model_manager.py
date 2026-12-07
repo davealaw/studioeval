@@ -6,7 +6,6 @@ import fnmatch
 import logging
 from typing import Any, Optional
 
-from implementations.lmstudio_client import LMStudioClient
 from interfaces.model_client import ModelClient
 
 logger = logging.getLogger(__name__)
@@ -22,7 +21,11 @@ class ModelManager:
         Args:
             client: ModelClient implementation (defaults to LMStudioClient)
         """
-        self.client = client if client is not None else LMStudioClient()
+        if client is None:
+            from implementations.lmstudio_client import LMStudioClient
+
+            client = LMStudioClient()
+        self.client = client
 
     def is_server_running(self) -> bool:
         """Check if the model server is accessible."""

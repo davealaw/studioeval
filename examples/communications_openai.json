@@ -1,0 +1,8 @@
+{
+  "timeout": 180,
+  "OPENAI_GENERATION_PARAMS": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 2000
+  }
+}
