@@ -5,7 +5,6 @@ Tests only the utilities that work correctly in the current codebase.
 
 from utils.text_parsing import (
     extract_answer_from_solution,
-    extract_corrected_text,
     extract_letter,
     extract_letter_to_e,
     extract_mcq_letter,
@@ -36,14 +35,6 @@ class TestTextParsingWorking:
 
         assert extract_letter_to_e("Answer: E") == "E"
         assert extract_letter_to_e("Answer: F") == ""  # F not in ABCDE
-
-    def test_corrected_text_extraction(self):
-        """Test corrected text extraction."""
-        text = "Corrected: This is the corrected text."
-        assert extract_corrected_text(text) == "This is the corrected text."
-
-        # Test without marker
-        assert extract_corrected_text("Just text") == "Just text"
 
     def test_normalize_basic(self):
         """Test basic text normalization."""

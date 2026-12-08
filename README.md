@@ -116,12 +116,37 @@ python studioeval.py --model-filter "llama*" --sample-size 50
 - **LogiQA** - Logical reasoning
 
 ### 🎯 Custom Datasets
-- **Grammar** - Grammar correction and validation (Exact sentence answer - 100 Questions)
+- **Grammar** - Minimal-edit grammar correction with one or more accepted answers per sentence (100 Questions); see below
 - **Math** - Separate Elementary and high school mathematics (Exact numeric answer - 100 Questions each)
 - **Custom MCQ** - Multiple choice questions for various domains - Proof of Concept Examples
   - ***Creative Writing*** - Writing Mechanics and editing (120 Questions)
   - ***Coding*** - Realistic high technical cross topics (110 Questions)
   - ***Data Analysis*** - Comprehensive data analysis topics (135 Questions)
+
+#### ✏️ Grammar
+
+Each sentence is corrected with a minimal-edit prompt: fix errors only, don't
+rephrase, and return correct sentences unchanged.
+
+- Items list every accepted correction (`"answers": [...]`). A single
+  `"answer"` string also works for simple custom datasets.
+- Answer extraction takes the final "Corrected:" sentence and ignores reasoning
+  blocks (including LM Studio's inline reasoning) and trailing explanations.
+- Matching ignores wrapping quotes or markdown, contractions, extra spaces and
+  a missing final period. Other punctuation still counts.
+
+Answers cut off at the token limit, and request errors, are scored as
+incorrect but are counted in a warning.
+
+To see why a model scored the way it did, run with `--save-details`. Each
+question is then also written as one JSON line (raw output, extracted answer,
+accepted answers, result, stop reason and token count) to
+`results/details/<dataset>/<model>-<timestamp>-<id>.jsonl`, so runs can be
+compared item by item or rescored later. Normal runs write nothing.
+
+Grammar scores from before 0.10.0 used an older dataset and stricter
+single-answer scoring, and are not comparable with current scores. To
+reproduce one, check out the `v0.9.0` release.
 
 #### 📝 Adding Your Own Custom MCQ Dataset
 
@@ -241,6 +266,7 @@ updating; no edits to installed SDK files are needed.
 ```bash
 --log-level LEVEL            # DEBUG, INFO, WARNING, ERROR
 --log-file FILE              # Log to file instead of console
+--save-details               # Save per-question records to results/details/
 --raw-duration               # Output seconds instead of human-readable time
 ```
 

@@ -76,6 +76,12 @@ def main():
         help="Optional file to write logs instead of console",
     )
     parser.add_argument(
+        "--save-details",
+        action="store_true",
+        help="Save per-question records (raw output, extracted answer, result) "
+        "to results/details/ for benchmarks that support it",
+    )
+    parser.add_argument(
         "--comm-config", type=str, help="Path to communication config JSON"
     )
     parser.add_argument(
@@ -95,6 +101,11 @@ def main():
 
     # Setup logging and configuration
     setup_logging(log_level=args.log_level, log_file=args.log_file)
+
+    # Absolute import: the benchmarks use this same module object.
+    from utils.details_writer import set_save_details
+
+    set_save_details(args.save_details)
 
     if args.backend == "openai-compatible":
         from config.openai_config import load_openai_config

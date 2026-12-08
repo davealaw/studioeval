@@ -8,7 +8,6 @@ from hypothesis import strategies as st
 
 from utils.text_parsing import (
     extract_answer_from_solution,
-    extract_corrected_text,
     extract_letter,
     extract_letter_to_e,
     extract_mcq_letter,
@@ -98,36 +97,6 @@ class TestSpecializedExtractors:
         assert extract_letter_to_e("Answer: E") == "E"
         assert extract_letter_to_e("Answer: A") == "A"
         assert extract_letter_to_e("Answer: F") == ""  # F not in ABCDE
-
-
-class TestCorrectedTextExtraction:
-    """Test corrected text extraction for grammar evaluation."""
-
-    def test_extract_with_corrected_marker(self):
-        """Test extraction with 'Corrected:' marker."""
-        text = "The sentence has issues. Corrected: This sentence is correct."
-        expected = "This sentence is correct."
-        assert extract_corrected_text(text) == expected
-
-    def test_extract_case_insensitive(self):
-        """Test case insensitive marker matching."""
-        text = "CORRECTED: Fixed sentence here."
-        assert extract_corrected_text(text) == "Fixed sentence here."
-
-    def test_extract_without_marker(self):
-        """Test fallback when no marker present."""
-        text = "  This is the full response.  "
-        assert extract_corrected_text(text) == "This is the full response."
-
-    def test_extract_last_occurrence(self):
-        """Test that last 'Corrected:' occurrence wins."""
-        text = "Corrected: Wrong. Actually, Corrected: Right answer."
-        assert extract_corrected_text(text) == "Right answer."
-
-    def test_extract_multiline(self):
-        """Test extraction with multiline responses."""
-        text = "Let me think.\nCorrected: The final corrected sentence."
-        assert extract_corrected_text(text) == "The final corrected sentence."
 
 
 class TestTextNormalization:
@@ -262,12 +231,6 @@ class TestTextParsingProperties:
         assert isinstance(result, str)
 
     @given(st.text())
-    def test_extract_corrected_never_crashes(self, text):
-        """Test that extract_corrected_text never crashes."""
-        result = extract_corrected_text(text)
-        assert isinstance(result, str)
-
-    @given(st.text())
     def test_extract_mcq_letter_robustness(self, text):
         """Test MCQ extraction robustness."""
         result = extract_mcq_letter(text)
@@ -282,7 +245,6 @@ class TestEdgeCases:
     def test_empty_strings(self):
         """Test behavior with empty strings."""
         assert extract_mcq_letter("") == ""
-        assert extract_corrected_text("") == ""
         assert normalize("") == ""
         assert extract_numeric_answer("") is None
 
@@ -291,8 +253,6 @@ class TestEdgeCases:
         # Test with actual whitespace characters
         whitespace_string = "   \n\t  "
         assert extract_mcq_letter(whitespace_string) == ""
-        # extract_corrected_text strips all leading/trailing whitespace
-        assert extract_corrected_text(whitespace_string) == ""
         assert normalize(whitespace_string) == ""
 
     def test_very_long_strings(self):

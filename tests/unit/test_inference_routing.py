@@ -9,7 +9,10 @@ from core.dataset_registry import DatasetRegistry
 from models.inference import add_token_speed
 
 CASES = {
-    "grammar": ({"question": "He go.", "answer": "He goes."}, "Corrected: He goes."),
+    "grammar": (
+        {"question": "He go.", "answers": ["He goes."]},
+        "Corrected: He goes.",
+    ),
     "math": ({"question": "2+2", "answer": 4}, "Answer: 4"),
     "custom_mcq": (
         {

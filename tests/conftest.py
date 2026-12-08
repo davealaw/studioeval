@@ -8,6 +8,15 @@ from unittest.mock import Mock
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _details_in_tmp(tmp_path, monkeypatch):
+    """Keep per-question detail records out of the repository during tests."""
+    monkeypatch.setattr(
+        "utils.details_writer.DEFAULT_DETAILS_DIR", tmp_path / "details"
+    )
+    monkeypatch.setattr("utils.details_writer._save_details", False)
+
+
 @pytest.fixture
 def sample_mcq_data():
     """Sample MCQ dataset entries for testing."""

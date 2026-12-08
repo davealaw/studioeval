@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-08
+
+### Changed
+
+- **Breaking:** the `grammar` benchmark has a revised dataset and scoring.
+  Scores are not comparable with earlier releases; use v0.9.0 to reproduce an
+  old grammar score.
+  - A minimal-edit prompt: fix errors only, don't rephrase, and return correct
+    sentences unchanged.
+  - Several accepted answers per item (`"answers": [...]`); a single `"answer"`
+    string is still accepted.
+  - Wrong or contradictory items fixed, and style-only items replaced with
+    clear single-fix or already-correct sentences.
+  - Answer extraction ignores reasoning blocks, LM Studio's inline reasoning
+    and trailing explanations; matching ignores wrapping quotes or markdown,
+    contractions, extra spaces and a missing final period.
+
+### Added
+
+- A `--save-details` option that saves per-question grammar records to
+  `results/details/` (`utils/details_writer.py`, reusable by other
+  benchmarks). Nothing is written without it.
+- A grammar warning counting answers cut off at the token limit or lost to
+  request errors.
+
+### Removed
+
+- The old grammar scoring helpers `extract_corrected_text` and `is_accepted`
+  (with its loose word-swap rules) from `utils.text_parsing`.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added

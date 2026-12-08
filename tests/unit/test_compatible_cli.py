@@ -77,6 +77,18 @@ def test_cli_propagates_run_status(monkeypatch, outcome):
     }
 
 
+@pytest.mark.parametrize("flag,expected", [([], False), (["--save-details"], True)])
+def test_save_details_flag(monkeypatch, flag, expected):
+    from utils import details_writer
+
+    monkeypatch.setattr(
+        "core.compatible_evaluator.run_compatible_evaluation", Mock(return_value=True)
+    )
+    monkeypatch.setattr(sys, "argv", BASE + flag)
+    studioeval.main()
+    assert details_writer._save_details is expected
+
+
 def test_output_dir_defaults_to_endpoint_folder(monkeypatch):
     run = Mock(return_value=True)
     monkeypatch.setattr("core.compatible_evaluator.run_compatible_evaluation", run)
