@@ -117,7 +117,7 @@ class TestARCEvaluator:
         mock_dataset = [
             {
                 "question": "Test",
-                "choices": {"label": ["A"], "text": ["answer"]},
+                "choices": {"label": ["A", "B"], "text": ["answer", "other"]},
                 "answerKey": "A",
             },  # Valid
             {
@@ -137,6 +137,35 @@ class TestARCEvaluator:
         assert result["total"] == 1  # Only 1 valid item processed
         assert result["skipped"] == 2  # 2 items skipped (both missing answerKey)
         assert mock_query.call_count == 1  # Only called once for valid item
+
+    @patch("eval_datasets.huggingface.arc.load_dataset_with_config")
+    @patch("eval_datasets.huggingface.arc.query_model")
+    @patch("eval_datasets.huggingface.arc.time.sleep")
+    def test_arc_numeric_labels_and_extra_choices(
+        self, mock_sleep, mock_query, mock_load
+    ):
+        """Numbered choices are shown as letters; a fifth choice is allowed."""
+        mock_load.return_value = [
+            {
+                "question": "Q1",
+                "choices": {"label": ["1", "2", "3", "4"], "text": list("wxyz")},
+                "answerKey": "3",
+            },
+            {
+                "question": "Q2",
+                "choices": {"label": list("ABCDE"), "text": list("vwxyz")},
+                "answerKey": "E",
+            },
+        ]
+        mock_query.side_effect = [("Answer: C", {}), ("Answer: E", {})]
+
+        result = evaluate_arc("test_model")
+
+        assert (result["correct"], result["total"]) == (2, 2)
+        first, second = (c.args[0] for c in mock_query.call_args_list)
+        assert "A. w, B. x, C. y, D. z" in first
+        assert "(A, B, C, or D)" in first
+        assert "(A, B, C, D, or E)" in second
 
 
 class TestCustomMCQEvaluator:

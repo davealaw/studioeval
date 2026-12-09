@@ -8,12 +8,9 @@ from models.inference import add_token_speed, query_model
 from utils.data_loading import load_json_dataset_with_config
 from utils.details_writer import DetailsWriter
 from utils.grammar_scoring import extract_answer, is_accepted_any
+from utils.stop_reasons import StopReasonTally
 
 logger = logging.getLogger(__name__)
-
-# Stop reasons meaning the answer was cut off at the token limit
-# (LM Studio SDK and OpenAI-compatible spellings).
-TRUNCATED_STOP_REASONS = {"maxPredictedTokensReached", "length"}
 
 PROMPT = (
     "Correct any grammar, spelling, or punctuation errors in the following "
@@ -42,8 +39,7 @@ def _run_grammar(
     total = 0
     correct = 0
     skipped = 0
-    truncated = 0
-    errors = 0
+    tally = StopReasonTally()
     tokens_per_second_total: Optional[float] = 0
 
     with DetailsWriter(dataset_name, model_id) as details:
@@ -58,34 +54,29 @@ def _run_grammar(
                 skipped += 1
                 continue
 
+            prompt = PROMPT.format(question=question)
             model_output, stats = query_model(
-                PROMPT.format(question=question),
+                prompt,
                 model_key=model_id,
                 current=total,
                 client=model_client,
             )
             model_output = model_output.strip()
             tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
-            stop_reason = stats.get("stop_reason")
-            if stop_reason in TRUNCATED_STOP_REASONS:
-                truncated += 1
-            elif stop_reason == "error":
-                errors += 1
+            tally.add(stats)
 
             predicted = extract_answer(model_output)
             is_correct = is_accepted_any(answers, predicted)
-            details.write(
-                {
-                    "index": total,
-                    "id": item.get("id"),
-                    "question": question,
-                    "expected": answers,
-                    "raw_output": model_output,
-                    "extracted": predicted,
-                    "correct": is_correct,
-                    "stop_reason": stop_reason,
-                    "completion_tokens": stats.get("completion_tokens"),
-                }
+            details.add(
+                index=total,
+                item_id=item.get("id"),
+                question=question,
+                prompt=prompt,
+                expected=answers,
+                raw_output=model_output,
+                extracted=predicted,
+                correct=is_correct,
+                stats=stats,
             )
 
             if is_correct:
@@ -95,14 +86,7 @@ def _run_grammar(
             if sleep:
                 time.sleep(0.1)
 
-    if truncated or errors:
-        logger.warning(
-            "⚠️ %s: %s answer(s) cut off at the token limit and %s request "
-            "error(s) were scored as incorrect",
-            dataset_name,
-            truncated,
-            errors,
-        )
+    tally.warn(dataset_name)
 
     return {
         "dataset": dataset_name,

@@ -16,6 +16,12 @@ from core.model_manager import ModelManager
 from implementations.mock_client import MockModelClient
 
 
+@pytest.fixture(autouse=True)
+def _run_in_tmp(monkeypatch, tmp_path):
+    """Keep result CSVs written by these runs out of the repository."""
+    monkeypatch.chdir(tmp_path)
+
+
 @pytest.fixture
 def mock_client():
     """Mock client for parameter tests."""

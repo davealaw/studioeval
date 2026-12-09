@@ -201,3 +201,13 @@ class TestTimingUtils:
         assert format_duration(1.234567) == "1.23s"  # Rounded down
         assert format_duration(1.235) == "1.24s"  # Python banker's rounding
         assert format_duration(1.236) == "1.24s"  # Rounded up
+
+
+def test_merge_eval_kwargs_none_means_no_cli_value_is_explicit():
+    """Without explicit-arg info (direct API use), config beats CLI values."""
+
+    class Args:
+        sample_size = 50
+
+    result = merge_eval_kwargs({"sample_size": 100}, Args(), ["sample_size"], None)
+    assert result == {"sample_size": 100}

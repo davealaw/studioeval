@@ -227,14 +227,24 @@ def load_model(model_key):
         logger.error(f"Failed to load model {model_key}: {e}")
 
 
+def _loaded_model_key(model) -> str:
+    """The model key of a loaded model handle, or "" if it cannot be read."""
+    try:
+        return getattr(model.get_info(), "model_key", "") or ""
+    except (LMStudioError, OSError, AttributeError):
+        return ""
+
+
 def unload_model(model_key=None):
     """
-    Unloads the currently loaded model via LM Studio Client.
-    If model_key is provided, it unloads that specific model.
+    Unloads a model via LM Studio Client.
+
+    With a model_key, only loaded instances of that model are unloaded, matched
+    by instance identifier or model key, so other models you have loaded are
+    left alone. Without one, the model LM Studio considers active is unloaded.
 
     Args:
-        model_key (str, optional): Key of the model to unload. If None, the
-            active model is unloaded.
+        model_key (str, optional): Key of the model to unload.
 
     Returns:
         None
@@ -244,10 +254,22 @@ def unload_model(model_key=None):
             logger.error("LM Studio client not installed; cannot unload models.")
             return
 
-        model = lmstudio.llm()
-        model.unload()
-        logger.info(
-            f"✅ Unloaded model: {model_key if model_key else '[active model]'}"
-        )
+        if model_key is None:
+            lmstudio.llm().unload()
+            logger.info("✅ Unloaded model: [active model]")
+            return
+
+        matches = [
+            model
+            for model in lmstudio.list_loaded_models("llm")
+            if getattr(model, "identifier", None) == model_key
+            or _loaded_model_key(model) == model_key
+        ]
+        if not matches:
+            logger.warning(f"Model {model_key} is not loaded; nothing to unload")
+            return
+        for model in matches:
+            model.unload()
+        logger.info(f"✅ Unloaded model: {model_key}")
     except (LMStudioError, OSError) as e:
         logger.error(f"Failed to unload model: {e}")

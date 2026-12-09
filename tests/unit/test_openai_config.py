@@ -22,16 +22,16 @@ def test_defaults_match_portable_native_settings_and_are_independent():
         },
     }
     config["OPENAI_GENERATION_PARAMS"]["max_tokens"] = 1
-    assert load_openai_config()["OPENAI_GENERATION_PARAMS"]["max_tokens"] == 2000
+    assert load_openai_config()["OPENAI_GENERATION_PARAMS"]["max_tokens"] == 8192
     assert get_comm_config() == native
 
 
 @pytest.mark.parametrize(
     "overrides,expected",
     [
-        ({}, {"temperature": 0.0, "top_p": 1.0, "max_tokens": 2000}),
+        ({}, {"temperature": 0.0, "top_p": 1.0, "max_tokens": 8192}),
         ({"max_tokens": 4000}, {"temperature": 0.0, "top_p": 1.0, "max_tokens": 4000}),
-        ({"temperature": 0.5}, {"temperature": 0.5, "top_p": 1.0, "max_tokens": 2000}),
+        ({"temperature": 0.5}, {"temperature": 0.5, "top_p": 1.0, "max_tokens": 8192}),
         (
             {"max_completion_tokens": 3000},
             {"temperature": 0.0, "top_p": 1.0, "max_completion_tokens": 3000},
@@ -40,7 +40,7 @@ def test_defaults_match_portable_native_settings_and_are_independent():
         ({"max_completion_tokens": None}, {"temperature": 0.0, "top_p": 1.0}),
         (
             {"top_p": 0.9, "top_k": 1},
-            {"temperature": 0.0, "top_p": 0.9, "max_tokens": 2000, "top_k": 1},
+            {"temperature": 0.0, "top_p": 0.9, "max_tokens": 8192, "top_k": 1},
         ),
     ],
 )

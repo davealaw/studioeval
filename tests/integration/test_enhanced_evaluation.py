@@ -318,8 +318,8 @@ class TestErrorRecoveryScenarios:
                 ],
             )
 
-        # Should continue with successful datasets
-        assert result is True
+        # Continues past the failure, but the run reports it
+        assert result is False
         assert mock_eval.call_count == 2  # Both datasets attempted
 
     def test_evaluation_function_exception(self, enhanced_mock_client):

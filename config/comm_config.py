@@ -1,38 +1,73 @@
 import json
 import logging
+import math
 from copy import deepcopy
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "timeout": 180,  # seconds
+    "timeout": 600,  # seconds
     "GENERATION_PARAMS": {
         "temperature": 0.0,
         "topPSampling": 1.0,
         "topKSampling": 1,  # Greedy decoding; Splash requires an integer from 1 to 32.
         "repeatPenalty": 1.00,
-        "maxTokens": 2000,  # default 512
+        "maxTokens": 8192,  # room for reasoning models; LM Studio default 512
     },
 }
 
+# Top-level keys understood here. OPENAI_GENERATION_PARAMS belongs to
+# compatible mode and may share a file with the native settings.
+KNOWN_KEYS = {
+    "timeout",
+    "GENERATION_PARAMS",
+    "SYSTEM_PROMPT",
+    "OPENAI_GENERATION_PARAMS",
+}
+
 _config: dict[str, Any] = deepcopy(DEFAULT_CONFIG)
+
+
+def _is_number(value: Any) -> bool:
+    """A real int or float; booleans are not accepted as numbers."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def _validate(cfg: dict[str, Any]) -> dict[str, Any]:
     """Validate and coerce types; fallback to defaults with warnings when invalid."""
     out = deepcopy(DEFAULT_CONFIG)
 
+    unknown = sorted(set(cfg) - KNOWN_KEYS)
+    if unknown:
+        logger.warning(
+            "Ignoring unknown comm config key(s): %s. Known keys: %s.",
+            ", ".join(unknown),
+            ", ".join(sorted(KNOWN_KEYS)),
+        )
+
     # timeout
     timeout = cfg.get("timeout", out["timeout"])
-    if not isinstance(timeout, int) and not isinstance(timeout, float):
+    if not _is_number(timeout):
         logger.warning("Invalid timeout in comm config; using default.")
+    elif timeout <= 0:
+        logger.warning("Non-positive timeout in comm config; using default.")
     else:
-        timeout = int(timeout)
-        if timeout <= 0:
-            logger.warning("Non-positive timeout in comm config; using default.")
+        out["timeout"] = timeout
+
+    # SYSTEM_PROMPT (optional; the model handler has its own default)
+    if "SYSTEM_PROMPT" in cfg:
+        prompt = cfg["SYSTEM_PROMPT"]
+        if isinstance(prompt, str) and prompt.strip():
+            out["SYSTEM_PROMPT"] = prompt
         else:
-            out["timeout"] = timeout
+            logger.warning(
+                "SYSTEM_PROMPT must be a non-empty string; using the default."
+            )
 
     # GENERATION_PARAMS
     gen = cfg.get("GENERATION_PARAMS", {})
@@ -47,7 +82,7 @@ def _validate(cfg: dict[str, Any]) -> dict[str, Any]:
                 merged[k] = v
                 continue
             # Basic numeric validation for known fields
-            if isinstance(v, (int, float)):
+            if _is_number(v):
                 merged[k] = v
             else:
                 logger.warning(

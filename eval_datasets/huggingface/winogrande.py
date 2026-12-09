@@ -5,6 +5,8 @@ from tqdm import tqdm
 
 from models.inference import add_token_speed, query_model
 from utils.data_loading import load_dataset_with_config
+from utils.details_writer import DetailsWriter
+from utils.stop_reasons import StopReasonTally
 from utils.text_parsing import extract_mcq_letter
 
 logger = logging.getLogger(__name__)
@@ -58,64 +60,74 @@ def evaluate_winogrande(
     skipped = 0
     tokens_per_second_total = 0.0
 
-    for item in tqdm(dataset, desc=f"⏳ Evaluating {dataset_name}"):
-        # Validate required fields
-        try:
-            sentence = str(item.get("sentence", "")).strip()
-            option1 = str(item.get("option1", "")).strip()
-            option2 = str(item.get("option2", "")).strip()
-            raw_answer = str(item.get("answer", "")).strip()
-            if not sentence or not option1 or not option2 or not raw_answer:
+    tally = StopReasonTally()
+    with DetailsWriter(dataset_name, model_id) as details:
+        for item in tqdm(dataset, desc=f"⏳ Evaluating {dataset_name}"):
+            # Validate required fields
+            try:
+                sentence = str(item.get("sentence", "")).strip()
+                option1 = str(item.get("option1", "")).strip()
+                option2 = str(item.get("option2", "")).strip()
+                raw_answer = str(item.get("answer", "")).strip()
+                if not sentence or not option1 or not option2 or not raw_answer:
+                    skipped += 1
+                    continue
+            except (KeyError, TypeError, ValueError, AttributeError):
                 skipped += 1
                 continue
-        except (KeyError, TypeError, ValueError, AttributeError):
-            skipped += 1
-            continue
 
-        # Convert expected answer to A/B (Winogrande uses "1"/"2" format)
-        if raw_answer in {"1", "A", "a"}:
-            correct_answer = "A"
-        elif raw_answer in {"2", "B", "b"}:
-            correct_answer = "B"
-        else:
-            # Unknown label; skip safely with debug info
-            logger.debug(f"Unknown answer format: {raw_answer}, skipping item")
-            skipped += 1
-            continue
+            # Convert expected answer to A/B (Winogrande uses "1"/"2" format)
+            if raw_answer in {"1", "A", "a"}:
+                correct_answer = "A"
+            elif raw_answer in {"2", "B", "b"}:
+                correct_answer = "B"
+            else:
+                # Unknown label; skip safely with debug info
+                logger.debug(f"Unknown answer format: {raw_answer}, skipping item")
+                skipped += 1
+                continue
 
-        # Build a tight, deterministic prompt
-        full_prompt = (
-            'You are given a sentence with a blank indicated by an underscore "_".\n'
-            "Choose the option (A or B) that best fills the blank so the "
-            "sentence makes sense.\n"
-            "Only respond with the letter (A or B) prefixed with 'Answer:' "
-            "and nothing else.\n\n"
-            f"Sentence: {sentence}\n"
-            f"Choices: A. {option1}  B. {option2}\n"
-            "Answer:"
-        )
+            # Build a tight, deterministic prompt
+            full_prompt = (
+                "You are given a sentence with a blank indicated by an "
+                'underscore "_".\n'
+                "Choose the option (A or B) that best fills the blank so the "
+                "sentence makes sense.\n"
+                "Only respond with the letter (A or B) prefixed with 'Answer:' "
+                "and nothing else.\n\n"
+                f"Sentence: {sentence}\n"
+                f"Choices: A. {option1}  B. {option2}\n"
+                "Answer:"
+            )
 
-        # Query model
-        model_output, stats = query_model(
-            full_prompt, model_key=model_id, current=total, client=model_client
-        )
-        tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
+            # Query model
+            model_output, stats = query_model(
+                full_prompt, model_key=model_id, current=total, client=model_client
+            )
+            tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
+            tally.add(stats)
 
-        # Use binary choice extraction for better precision (A/B only)
-        predicted = extract_mcq_letter(model_output, choices="AB", marker="Answer:")
-        is_correct = predicted == correct_answer
-        logger.debug(
-            "✅ Question %s - Expected: %s, Predicted: %s - %s",
-            total + 1,
-            correct_answer,
-            predicted,
-            "Correct" if is_correct else "Incorrect",
-        )
+            # Use binary choice extraction for better precision (A/B only)
+            predicted = extract_mcq_letter(model_output, choices="AB", marker="Answer:")
+            is_correct = predicted == correct_answer
+            details.add(
+                index=total,
+                item_id=item.get("qID"),
+                question=sentence,
+                prompt=full_prompt,
+                expected=correct_answer,
+                raw_output=model_output,
+                extracted=predicted,
+                correct=is_correct,
+                stats=stats,
+            )
 
-        if is_correct:
-            correct += 1
-        total += 1
-        time.sleep(0.1)
+            if is_correct:
+                correct += 1
+            total += 1
+            time.sleep(0.1)
+
+    tally.warn(dataset_name)
 
     return {
         "dataset": dataset_name,

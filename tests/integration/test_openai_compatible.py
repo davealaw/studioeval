@@ -148,7 +148,7 @@ def test_default_generation_settings_are_sent(server):
     body = calls[0][2]
     assert body["temperature"] == 0.0
     assert body["top_p"] == 1.0
-    assert body["max_tokens"] == 2000
+    assert body["max_tokens"] == 8192
     assert "max_completion_tokens" not in body
     assert "top_k" not in body
     assert "repetition_penalty" not in body
@@ -379,7 +379,7 @@ def test_separate_config_and_explicit_models(tmp_path):
         )
     )
     assert load_openai_config(str(path)) == {
-        "timeout": 180,
+        "timeout": 600,
         "OPENAI_GENERATION_PARAMS": {
             "temperature": 0.0,
             "top_p": 1.0,

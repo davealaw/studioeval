@@ -135,15 +135,6 @@ rephrase, and return correct sentences unchanged.
 - Matching ignores wrapping quotes or markdown, contractions, extra spaces and
   a missing final period. Other punctuation still counts.
 
-Answers cut off at the token limit, and request errors, are scored as
-incorrect but are counted in a warning.
-
-To see why a model scored the way it did, run with `--save-details`. Each
-question is then also written as one JSON line (raw output, extracted answer,
-accepted answers, result, stop reason and token count) to
-`results/details/<dataset>/<model>-<timestamp>-<id>.jsonl`, so runs can be
-compared item by item or rescored later. Normal runs write nothing.
-
 Grammar scores from before 0.10.0 used an older dataset and stricter
 single-answer scoring, and are not comparable with current scores. To
 reproduce one, check out the `v0.9.0` release.
@@ -217,16 +208,24 @@ Configure LM Studio communication parameters:
 
 ```json
 {
-  "timeout": 120,
+  "timeout": 600,
   "GENERATION_PARAMS": {
     "temperature": 0.0,
     "topPSampling": 1.0,
     "topKSampling": 1,
     "repeatPenalty": 1.00,
-    "maxTokens": 2000
+    "maxTokens": 8192
   }
 }
 ```
+
+`maxTokens` is a ceiling, not a target: models stop when they finish. The
+default of 8192 leaves room for reasoning models, which use much of their
+output on thinking before the answer. An answer cut off at the limit is scored
+as incorrect, and each benchmark warns how many answers were cut off; raise
+`maxTokens` if a model hits it often. A model that loops until the limit makes
+that question take longer. `timeout` applies only to the OpenAI-compatible
+backend (see below).
 
 The defaults use greedy decoding (`temperature: 0.0`, `topKSampling: 1`).
 Splash (YUZU) requires an integer top-k from 1 to 32 and does not support
@@ -293,17 +292,31 @@ StudioEval provides detailed evaluation results:
 📄 Results saved to evaluation_summary.csv
 ```
 
+### Per-question details (`--save-details`)
+
+To see why a model scored the way it did, run with `--save-details`. Every
+benchmark then writes one JSON line per question to
+`results/details/<dataset>/<model>-<timestamp>-<id>.jsonl` with: `index`,
+`id` (when the dataset has one), `question`, the full `prompt` (including
+choices in the order shown), `expected`, `raw_output`, `extracted`, `correct`,
+`stop_reason` and `completion_tokens`. Saved records can be compared item by
+item across runs, or rescored later if answer parsing changes. Normal runs
+write nothing.
+
+Every benchmark also warns when answers were cut off at the token limit or
+lost to request errors; those answers are scored as incorrect.
+
 ### CSV Output
 
 StudioEval generates two types of CSV reports:
 
 #### Dataset Results (`evaluation_summary.csv`)
-Detailed per-dataset results for the most recent evaluation:
+Per-dataset results for every model in the most recent run:
 
-| dataset | correct | total | skipped | accuracy | tok_per_sec |
-|---------|---------|-------|---------|----------|-------------|
-| tinyMMLU | 326 | 500 | 0 | 65.2 | 42.5 |
-| tinyGSM8k | 369 | 500 | 0 | 73.8 | 38.2 |
+| model | dataset | correct | total | skipped | accuracy | tok_per_sec |
+|-------|---------|---------|-------|---------|----------|-------------|
+| llama-3-8b | tinyMMLU | 326 | 500 | 0 | 65.2 | 42.5 |
+| llama-3-8b | tinyGSM8k | 369 | 500 | 0 | 73.8 | 38.2 |
 
 #### Model Accuracy Summary (`model_accuracy_summary.csv`)
 Comparative summary across all evaluated models with dynamic columns:
@@ -317,7 +330,14 @@ The model summary CSV:
 - Updates automatically after each model evaluation
 - Includes dynamic columns for all datasets evaluated across any model
 - Preserves historical results across multiple evaluation runs
-- Handles models evaluated on different dataset subsets
+- Handles models evaluated on different dataset subsets: re-running a model on
+  some datasets replaces only those scores, and `overall` covers every dataset
+  in the row, weighted by its number of questions
+- Ends with a `counts` column (`{"dataset": [correct, total], ...}`) used to
+  compute `overall`; rows written before 0.11.0 have none until re-run
+
+A native run exits with status 1 if any dataset fails, after evaluating the
+rest.
 
 ## OpenAI-compatible servers
 
@@ -350,7 +370,7 @@ sent. Tokens are not included in the run record, and credentials in URLs are
 rejected.
 
 Without a communication file, compatible mode now sends the portable native
-benchmark defaults: `temperature: 0.0`, `top_p: 1.0`, and `max_tokens: 2000`.
+benchmark defaults: `temperature: 0.0`, `top_p: 1.0`, and `max_tokens: 8192`.
 These values come from the native default configuration; native behavior is
 unchanged. A communication file's `OPENAI_GENERATION_PARAMS` merges over these
 defaults, so overriding only the token budget keeps the sampling settings.
@@ -369,12 +389,14 @@ templates, reasoning modes, or token-budget implementations.
 Invalid generic configuration fails rather than silently falling back.
 The dataset `--seed` controls sampling, not model-generation determinism.
 
-The default connection/read timeout is 180 seconds **per request**, with no
+The default connection/read timeout is 600 seconds **per request**, with no
 overall benchmark time limit. Requests uses a read-inactivity timeout, not a
 total request deadline. Because this backend requests non-streaming answers, a
 server may send nothing while a model generates a long response. A two-sample
 run can succeed while a longer run encounters a slow question.
-To allow 600 seconds instead, pass a JSON file containing `{"timeout": 600}` with
+A slow model generating a long answer can still exceed it: at 8192 tokens,
+600 seconds needs about 14 tokens per second. To allow 1200 seconds instead,
+pass a JSON file containing `{"timeout": 1200}` with
 `--comm-config`, or change `timeout` in your existing file. A timeout-only file
 keeps the default generation settings above. Increasing this setting cannot fix a server crash,
 disconnection, or a timeout enforced by the server itself. Check the serving
@@ -399,8 +421,8 @@ The backend differences that remain are:
 | --- | --- | --- |
 | Dataset prompts, sampling, parsers, accuracy calculation | Shared evaluators | Same evaluators |
 | Completed empty answer, including token-limit exhaustion | Counts as incorrect; continues | Same for `stop`/`length`, including null content |
-| Generation settings | Native defaults include `maxTokens: 2000`, temperature 0, top-p 1, top-k 1, repeat penalty 1 | Matching portable defaults: `max_tokens: 2000`, temperature 0, top-p 1; explicit overrides supported |
-| Request timeout | SDK behavior; the legacy config's `timeout` is not passed to `model.respond` | Explicit HTTP connection/read timeout, default 180 seconds |
+| Generation settings | Native defaults include `maxTokens: 8192`, temperature 0, top-p 1, top-k 1, repeat penalty 1 | Matching portable defaults: `max_tokens: 8192`, temperature 0, top-p 1; explicit overrides supported |
+| Request timeout | SDK behavior; the legacy config's `timeout` is not passed to `model.respond` | Explicit HTTP connection/read timeout, default 600 seconds |
 | Transport/server errors | Existing adapter logs caught SDK/OS errors and returns an empty answer | Stops the affected model; records failure rather than scoring an outage |
 | Dataset errors or no scored questions | Legacy handling may omit a failed dataset and continue | Fails the affected model to prevent an incomplete overall score |
 | Unsupported response forms | SDK response handling | Tool/function calls and content arrays fail; empty filtered or unexplained responses fail |

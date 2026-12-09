@@ -6,6 +6,8 @@ from tqdm import tqdm
 
 from models.inference import add_token_speed, query_model
 from utils.data_loading import load_dataset_with_config
+from utils.details_writer import DetailsWriter
+from utils.stop_reasons import StopReasonTally
 from utils.text_parsing import extract_letter
 
 logger = logging.getLogger(__name__)
@@ -58,85 +60,98 @@ def evaluate_hellaswag(
     skipped = 0
     tokens_per_second_total = 0.0
 
-    for item in tqdm(dataset, desc=f"⏳ Evaluating {dataset_name}"):
-        # ---- Validate & extract core fields ----
-        try:
-            ctx = str(item.get("ctx", "")).strip()
-            endings = item.get("endings", [])
-            raw_label = item.get("label", None)
-
-            if (
-                not ctx
-                or not isinstance(endings, list)
-                or len(endings) < 2
-                or raw_label is None
-            ):
-                skipped += 1
-                continue
-
-            # HellaSwag is 4-way; we keep generic in case of variants
-            n_choices = len(endings)
-
-            # Handle string or int labels (HellaSwag typically uses strings)
+    tally = StopReasonTally()
+    with DetailsWriter(dataset_name, model_id) as details:
+        for item in tqdm(dataset, desc=f"⏳ Evaluating {dataset_name}"):
+            # ---- Validate & extract core fields ----
             try:
-                label = int(raw_label)
-            except (ValueError, TypeError):
-                logger.debug(f"Invalid label format: {raw_label}, skipping item")
+                ctx = str(item.get("ctx", "")).strip()
+                endings = item.get("endings", [])
+                raw_label = item.get("label", None)
+
+                if (
+                    not ctx
+                    or not isinstance(endings, list)
+                    or len(endings) < 2
+                    or raw_label is None
+                ):
+                    skipped += 1
+                    continue
+
+                # HellaSwag is 4-way; we keep generic in case of variants
+                n_choices = len(endings)
+
+                # Handle string or int labels (HellaSwag typically uses strings)
+                try:
+                    label = int(raw_label)
+                except (ValueError, TypeError):
+                    logger.debug(f"Invalid label format: {raw_label}, skipping item")
+                    skipped += 1
+                    continue
+
+                # Ensure label is within valid range
+                if not (0 <= label < n_choices):
+                    logger.debug(
+                        f"Label {label} out of range for {n_choices} choices, "
+                        "skipping item"
+                    )
+                    skipped += 1
+                    continue
+
+            except (KeyError, TypeError, ValueError) as e:
+                logger.debug(f"Error processing item: {e}, skipping")
                 skipped += 1
                 continue
 
-            # Ensure label is within valid range
-            if not (0 <= label < n_choices):
-                logger.debug(
-                    f"Label {label} out of range for {n_choices} choices, skipping item"
-                )
-                skipped += 1
-                continue
+            # ---- Expected answer as a letter (A,B,C,...) ----
+            expected_letter = chr(ord("A") + label)
 
-        except (KeyError, TypeError, ValueError) as e:
-            logger.debug(f"Error processing item: {e}, skipping")
-            skipped += 1
-            continue
+            # ---- Format choices as "A. ..., B. ..., ..." ----
+            letters = [chr(ord("A") + i) for i in range(n_choices)]
+            formatted_choices = "  ".join(
+                f"{letters[i]}. {str(endings[i]).strip()}" for i in range(n_choices)
+            )
 
-        # ---- Expected answer as a letter (A,B,C,...) ----
-        expected_letter = chr(ord("A") + label)
+            # ---- Deterministic, short prompt (matches your style/parsers) ----
+            full_prompt = (
+                "Choose the single best continuation for the context.\n"
+                "Only respond with the letter prefixed with 'Answer:' "
+                "and nothing else.\n\n"
+                f"Context: {ctx}\n"
+                f"Choices: {formatted_choices}\n"
+                "Answer:"
+            )
 
-        # ---- Format choices as "A. ..., B. ..., ..." ----
-        letters = [chr(ord("A") + i) for i in range(n_choices)]
-        formatted_choices = "  ".join(
-            f"{letters[i]}. {str(endings[i]).strip()}" for i in range(n_choices)
-        )
+            # ---- Query model ----
+            model_output, stats = query_model(
+                full_prompt, model_key=model_id, current=total, client=model_client
+            )
+            tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
+            tally.add(stats)
 
-        # ---- Deterministic, short prompt (matches your style/parsers) ----
-        full_prompt = (
-            "Choose the single best continuation for the context.\n"
-            "Only respond with the letter prefixed with 'Answer:' and nothing else.\n\n"
-            f"Context: {ctx}\n"
-            f"Choices: {formatted_choices}\n"
-            "Answer:"
-        )
+            # ---- Parse model letter and score ----
+            predicted = extract_letter(
+                model_output
+            )  # expects a single letter like A/B/C/D
+            is_correct = predicted == expected_letter
+            details.add(
+                index=total,
+                item_id=item.get("ind"),
+                question=ctx,
+                prompt=full_prompt,
+                expected=expected_letter,
+                raw_output=model_output,
+                extracted=predicted,
+                correct=is_correct,
+                stats=stats,
+            )
 
-        # ---- Query model ----
-        model_output, stats = query_model(
-            full_prompt, model_key=model_id, current=total, client=model_client
-        )
-        tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
+            if is_correct:
+                correct += 1
+            total += 1
+            time.sleep(0.1)
 
-        # ---- Parse model letter and score ----
-        predicted = extract_letter(model_output)  # expects a single letter like A/B/C/D
-        is_correct = predicted == expected_letter
-        logger.debug(
-            "✅ Question %s - Expected: %s, Predicted: %s - %s",
-            total + 1,
-            expected_letter,
-            predicted,
-            "Correct" if is_correct else "Incorrect",
-        )
-
-        if is_correct:
-            correct += 1
-        total += 1
-        time.sleep(0.1)
+    tally.warn(dataset_name)
 
     return {
         "dataset": dataset_name,

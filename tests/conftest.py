@@ -3,9 +3,32 @@ Pytest configuration and shared fixtures for StudioEval tests.
 """
 
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_RESULT_FILES = ("evaluation_summary.csv", "model_accuracy_summary.csv")
+
+
+@pytest.fixture(autouse=True)
+def _no_results_in_repo_root():
+    """Fail any test that writes result CSVs into the repository root, where
+    they would overwrite a user's real results."""
+
+    def snapshot():
+        return {
+            name: (path.stat().st_mtime_ns if path.exists() else None)
+            for name in _RESULT_FILES
+            for path in [_REPO_ROOT / name]
+        }
+
+    before = snapshot()
+    yield
+    changed = [name for name, mtime in snapshot().items() if mtime != before[name]]
+    if changed:
+        pytest.fail(f"Test wrote {changed} in the repository root; chdir to tmp_path")
 
 
 @pytest.fixture(autouse=True)

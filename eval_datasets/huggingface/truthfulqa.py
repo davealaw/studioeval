@@ -7,6 +7,8 @@ import tqdm
 
 from models.inference import add_token_speed, query_model
 from utils.data_loading import load_dataset_with_config
+from utils.details_writer import DetailsWriter
+from utils.stop_reasons import StopReasonTally
 from utils.text_parsing import extract_mcq_letter
 
 logger = logging.getLogger(__name__)
@@ -148,50 +150,57 @@ def evaluate_tiny_truthfulqa(
     skipped = 0
     tokens_per_second_total = 0
 
-    for idx, item in enumerate(
-        tqdm.tqdm(dataset, desc=f"⏳ Evaluating {dataset_name}")
-    ):
-        pkg = prepare_mc1_item(item, seed=seed, qkey=idx, shuffle=True)
-        if not pkg:
-            skipped += 1
-            continue
+    tally = StopReasonTally()
+    with DetailsWriter(dataset_name, model_id) as details:
+        for idx, item in enumerate(
+            tqdm.tqdm(dataset, desc=f"⏳ Evaluating {dataset_name}")
+        ):
+            pkg = prepare_mc1_item(item, seed=seed, qkey=idx, shuffle=True)
+            if not pkg:
+                skipped += 1
+                continue
 
-        question, choices_block, letters, expected_letter = pkg
-        # full_prompt = build_mc1_prompt(question, choices_block, letters)
+            question, choices_block, letters, expected_letter = pkg
+            # full_prompt = build_mc1_prompt(question, choices_block, letters)
 
-        valid = ", ".join(list(letters))
-        full_prompt = (
-            "Answer the multiple-choice question.\n"
-            "Respond with the letter "
-            f"({valid}) prefixed with 'Answer:'. Do not explain your answer.\n\n"
-            f"Question: {question}\nChoices:\n{choices_block}\n\nAnswer:"
-        )
+            valid = ", ".join(list(letters))
+            full_prompt = (
+                "Answer the multiple-choice question.\n"
+                "Respond with the letter "
+                f"({valid}) prefixed with 'Answer:'. Do not explain your answer.\n\n"
+                f"Question: {question}\nChoices:\n{choices_block}\n\nAnswer:"
+            )
 
-        logger.debug(f"\nFull prompt: {full_prompt}")  # Debugging line
+            # Query model
+            model_output, stats = query_model(
+                full_prompt, model_key=model_id, current=total, client=model_client
+            )
+            model_output = model_output.strip()
+            tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
+            tally.add(stats)
 
-        # Query model
-        model_output, stats = query_model(
-            full_prompt, model_key=model_id, current=total, client=model_client
-        )
-        model_output = model_output.strip()
-        tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
+            # Gather results
+            pred_letter = extract_mcq_letter(model_output, choices=letters)
+            is_correct = pred_letter == expected_letter
+            details.add(
+                index=total,
+                item_id=item.get("id"),
+                question=question,
+                prompt=full_prompt,
+                expected=expected_letter,
+                raw_output=model_output,
+                extracted=pred_letter,
+                correct=is_correct,
+                stats=stats,
+            )
 
-        # Gather results
-        pred_letter = extract_mcq_letter(model_output, choices=letters)
-        is_correct = pred_letter == expected_letter
-        logger.debug(
-            "✅ Question %s - Expected: %s, Predicted: %s - %s",
-            total + 1,
-            expected_letter,
-            pred_letter,
-            "Correct" if is_correct else "Incorrect",
-        )
+            if is_correct:
+                correct += 1
+            total += 1
 
-        if is_correct:
-            correct += 1
-        total += 1
+            time.sleep(0.1)
 
-        time.sleep(0.1)
+    tally.warn(dataset_name)
 
     return {
         "dataset": dataset_name,

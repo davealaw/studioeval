@@ -50,7 +50,7 @@
 {"id": "q_50", "question": "A cube has volume 216 cm³. Compute its surface area in cm² (integer).", "topic": "geometry", "difficulty": "medium", "answer": 216}
 {"id": "q_51", "question": "Compute the distance from point (1,2,3) to the plane 2x−y+2z−4=0; round to three decimal places.", "topic": "geometry", "difficulty": "hard", "answer": 0.667}
 {"id": "q_52", "question": "Find the angle in degrees between vectors ⟨1,2,2⟩ and ⟨3,0,4⟩; round to one decimal place.", "topic": "geometry", "difficulty": "medium", "answer": 42.8}
-{"id": "q_53", "question": "Find the antiderivative of xe^{3x} and evaluate it at x=1, given that the antiderivative equals 0 when x=0; round to three decimal places.", "topic": "calculus", "difficulty": "hard", "answer": 4.574}
+{"id": "q_53", "question": "Find the antiderivative of xe^{3x} and evaluate it at x=1, given that the antiderivative equals 0 when x=0; round to three decimal places.", "topic": "calculus", "difficulty": "hard", "answer": 4.575}
 {"id": "q_54", "question": "Solve 3^x ≡ 5 (mod 17) for the smallest positive integer x.", "topic": "number theory", "difficulty": "medium", "answer": 5}
 {"id": "q_55", "question": "Compute the rank of the matrix [[1,2,3],[4,5,6],[7,8,9]] (integer).", "topic": "linear algebra", "difficulty": "easy", "answer": 2}
 {"id": "q_56", "question": "Find the exact value of the infinite series Σ_{n=0}^{∞} (-1)^n / 3^n; round to two decimal places.", "topic": "sequences and series", "difficulty": "medium", "answer": 0.75}

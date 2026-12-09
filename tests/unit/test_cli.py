@@ -234,6 +234,30 @@ class TestCLIExplicitArgumentDetection:
             assert "model_filter" in explicit_args
             assert "datasets_config" in explicit_args
 
+    @pytest.mark.parametrize(
+        "test_args",
+        [
+            ["--sample-size=5", "--model=test"],
+            ["--sample", "5", "--model", "test"],  # abbreviated option
+        ],
+    )
+    def test_equals_and_abbreviated_forms_detected(self, test_args):
+        """Every spelling argparse accepts counts as explicitly set."""
+        with (
+            patch("sys.argv", ["studioeval.py", *test_args]),
+            patch("core.evaluator.EvaluationOrchestrator") as mock_orchestrator,
+            patch.object(cli_module, "setup_logging"),
+        ):
+            mock_instance = Mock()
+            mock_instance.run_evaluation.return_value = True
+            mock_orchestrator.return_value = mock_instance
+
+            studioeval.main()
+
+            call_kwargs = mock_instance.run_evaluation.call_args[1]
+            assert call_kwargs["sample_size"] == 5
+            assert call_kwargs["cli_explicit_args"] == {"sample_size", "model"}
+
     def test_no_explicit_args_empty_set(self):
         """Test that no explicit args results in empty set."""
         # Only use default arguments

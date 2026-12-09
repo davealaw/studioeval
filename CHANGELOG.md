@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-08
+
+### Added
+
+- `--save-details` now writes per-question records for every benchmark, not
+  just grammar, in one shared format that includes the full prompt.
+- Every benchmark warns when answers were cut off at the token limit or lost
+  to request errors (`utils/stop_reasons.py`), as grammar already did.
+
+### Changed
+
+- **Score-changing:** the default token limit rises from 2000 to 8192
+  (`maxTokens` native, `max_tokens` compatible), so reasoning models are no
+  longer cut off mid-thought and scored incorrect. Models that finish early
+  are unaffected; a model that loops until the limit takes longer per question.
+  A `--comm-config` file that sets the limit still overrides it.
+- The default OpenAI-compatible request timeout rises from 180 to 600 seconds
+  so long answers from slower models do not time out. Native LM Studio runs
+  do not use `timeout`.
+
+### Removed
+
+- Per-question debug log lines (expected/predicted, incorrect answers, and
+  repeated prompts), which the `--save-details` records replace.
+
+### Fixed
+
+- **Score-changing:** `hs_math` question `q_53` had the wrong answer key
+  (4.574); the correctly rounded value is 4.575, so models that answered it
+  correctly were marked wrong.
+- **Score-changing:** math, multiple-choice and ARC scores may rise compared
+  with earlier releases, because answers that were previously misread are now
+  scored correctly.
+  - Numeric answers (math, GSM8K) use the number after the *last* `Answer:`,
+    tolerate markdown (`**Answer:**`), currency symbols and thousands
+    separators (`1,250`), and fall back to the last number rather than the
+    first.
+  - Multiple-choice letters only count when they stand alone, so letters
+    inside words ("correct") or the article "a" are no longer read as
+    answers.
+  - Reasoning from thinking models, including LM Studio's inline reasoning
+    separator, is removed before numeric and multiple-choice answers are
+    extracted.
+  - ARC items whose choices are labelled 1-4 are shown and scored as A-D, and
+    items with 3 or 5 choices list the matching letters in the prompt.
+- `evaluation_summary.csv` keeps every model of a run, with a `model` column,
+  instead of only the last model's results.
+- Native runs return a failure exit status when any dataset fails; remaining
+  datasets and models are still evaluated.
+- Re-running a model on some datasets keeps its other scores in
+  `model_accuracy_summary.csv`, and `overall` is recomputed across all of
+  them, weighted by question count, using a new trailing `counts` column.
+  `counts` is now a reserved dataset name, like `model`, `overall`, `time`
+  and `tokens`.
+- Unloading a model after its evaluation unloads only that model (matched by
+  instance identifier or model key), not whichever model LM Studio considers
+  active, and never loads a model just to unload it.
+- `SYSTEM_PROMPT` in a native `--comm-config` file is now used instead of
+  being silently dropped; unknown top-level keys log a warning; booleans are
+  no longer accepted as numbers, and fractional timeouts are kept.
+- Options given as `--sample-size=5` or abbreviated (`--sample 5`) now count as
+  explicitly set, so they take priority over dataset config values.
+- Corrected the `merge_eval_kwargs` docstring: without explicit-argument
+  information, config values take priority over CLI values.
+
 ## [0.10.0] - 2026-12-08
 
 ### Changed
@@ -219,7 +284,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Performance metrics and timing statistics
 - Reproducible evaluations with seed support
 
-[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/davealaw/StudioEval/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/davealaw/StudioEval/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/davealaw/StudioEval/compare/v0.8.4...v0.9.0
 [0.8.4]: https://github.com/davealaw/StudioEval/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/davealaw/StudioEval/compare/v0.8.2...v0.8.3

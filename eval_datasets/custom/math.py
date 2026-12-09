@@ -5,6 +5,8 @@ from tqdm import tqdm
 
 from models.inference import add_token_speed, query_model
 from utils.data_loading import load_json_dataset_with_config
+from utils.details_writer import DetailsWriter
+from utils.stop_reasons import StopReasonTally
 from utils.text_parsing import extract_numeric_answer
 
 logger = logging.getLogger(__name__)
@@ -44,65 +46,63 @@ def evaluate_math_dataset(
     skipped = 0
     tokens_per_second_total = 0
 
-    for item in tqdm(dataset, desc=f"⏳ Evaluating {dataset_name}"):
-        # Extract Question details
-        question = item.get("question", "").strip()
-        expected_answer = item.get("answer")
+    tally = StopReasonTally()
+    with DetailsWriter(dataset_name, model_id) as details:
+        for item in tqdm(dataset, desc=f"⏳ Evaluating {dataset_name}"):
+            # Extract Question details
+            question = item.get("question", "").strip()
+            expected_answer = item.get("answer")
 
-        if not question or expected_answer is None:
-            skipped += 1
-            continue
+            if not question or expected_answer is None:
+                skipped += 1
+                continue
 
-        # Construct simple math prompt
-        full_prompt = (
-            "Solve the following math problem. Return only the final numeric "
-            "answer prefixed with 'Answer:'. Do not explain your steps.\n\n"
-            f"Problem: {question}\nAnswer:"
-        )
+            # Construct simple math prompt
+            full_prompt = (
+                "Solve the following math problem. Return only the final numeric "
+                "answer prefixed with 'Answer:'. Do not explain your steps.\n\n"
+                f"Problem: {question}\nAnswer:"
+            )
 
-        # Query model
-        model_output, stats = query_model(
-            full_prompt, model_key=model_id, current=total, client=model_client
-        )
-        model_output = model_output.strip()
-        tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
+            # Query model
+            model_output, stats = query_model(
+                full_prompt, model_key=model_id, current=total, client=model_client
+            )
+            model_output = model_output.strip()
+            tokens_per_second_total = add_token_speed(tokens_per_second_total, stats)
+            tally.add(stats)
 
-        # Gather results
-        try:
+            # Gather results
             predicted = extract_numeric_answer(model_output)
-
             try:
                 expected = float(expected_answer)
             except (TypeError, ValueError):
                 expected = None
-
-            if predicted is None or expected is None:
-                is_correct = False
-            else:
-                is_correct = abs(predicted - expected) < 1e-3  # Tolerance for rounding
-
-            if not is_correct:
-                logger.debug(
-                    "❌ Incorrect answer for question '%s': expected %s, got %s",
-                    question,
-                    expected,
-                    predicted,
-                )
-
-        except ValueError:
-            is_correct = False  # Model didn't return a parseable number
-            logger.debug(
-                "⚠️ Invalid number format from model: '%s' for question '%s'",
-                predicted,
-                question,
+            is_correct = (
+                predicted is not None
+                and expected is not None
+                and abs(predicted - expected) < 1e-3  # Tolerance for rounding
+            )
+            details.add(
+                index=total,
+                item_id=item.get("id"),
+                question=question,
+                prompt=full_prompt,
+                expected=expected_answer,
+                raw_output=model_output,
+                extracted=predicted,
+                correct=is_correct,
+                stats=stats,
             )
 
-        if is_correct:
-            correct += 1
-        total += 1
+            if is_correct:
+                correct += 1
+            total += 1
 
-        if sleep:
-            time.sleep(0.1)
+            if sleep:
+                time.sleep(0.1)
+
+    tally.warn(dataset_name)
 
     return {
         "dataset": dataset_name,

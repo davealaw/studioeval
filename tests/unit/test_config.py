@@ -272,3 +272,28 @@ def test_config_validation_edge_cases(invalid_input, expected_default):
         assert result["timeout"] == expected_default
     if "GENERATION_PARAMS" in invalid_input:
         assert result["GENERATION_PARAMS"] == expected_default
+
+
+def test_system_prompt_is_kept(caplog):
+    assert _validate({"SYSTEM_PROMPT": "Be terse."})["SYSTEM_PROMPT"] == "Be terse."
+    for bad in ("", "   ", 5, None):
+        assert "SYSTEM_PROMPT" not in _validate({"SYSTEM_PROMPT": bad})
+    assert "SYSTEM_PROMPT must be a non-empty string" in caplog.text
+
+
+def test_unknown_top_level_keys_warn(caplog):
+    result = _validate(
+        {"timeout": 60, "sytem_prompt": "typo", "OPENAI_GENERATION_PARAMS": {}}
+    )
+    assert "sytem_prompt" not in result
+    assert "Ignoring unknown comm config key(s): sytem_prompt" in caplog.text
+    assert "OPENAI_GENERATION_PARAMS" not in caplog.text.split("Known keys")[0]
+
+
+def test_booleans_and_fractions():
+    assert _validate({"timeout": True})["timeout"] == DEFAULT_CONFIG["timeout"]
+    assert _validate({"timeout": 0.5})["timeout"] == 0.5
+    params = _validate({"GENERATION_PARAMS": {"temperature": True}})[
+        "GENERATION_PARAMS"
+    ]
+    assert params["temperature"] == DEFAULT_CONFIG["GENERATION_PARAMS"]["temperature"]

@@ -19,7 +19,8 @@ def merge_eval_kwargs(
             parameters.
         keys (list): List of keys to merge from both sources.
         cli_explicit_args (set | None): CLI argument names explicitly set by
-            the user. If None, treats all non-None CLI values as explicit.
+            the user. If None or empty, no CLI value counts as explicit, so
+            config values take priority over every CLI value.
 
     Returns:
         dict: Merged dictionary with parameters from both sources.
@@ -29,12 +30,8 @@ def merge_eval_kwargs(
         cli_value = getattr(cli_args, key, None)
         config_value = config.get(key)
 
-        # Determine if CLI arg was explicitly set
-        cli_was_explicit = (
-            cli_explicit_args is None or key in cli_explicit_args
-            if cli_explicit_args
-            else False
-        )
+        # Without a record of what the user typed, CLI values are defaults.
+        cli_was_explicit = key in (cli_explicit_args or set())
 
         if cli_was_explicit and cli_value is not None:
             # Explicit CLI args have highest priority

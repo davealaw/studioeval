@@ -53,14 +53,34 @@ def test_native_sdk_lifecycle_and_error_contract(monkeypatch):
     monkeypatch.setattr(model_handling, "lmstudio", sdk)
     assert model_handling.is_lm_studio_server_running()
     model_handling.load_model("native-model")
+    target, other = Mock(identifier="native-model"), Mock(identifier="other")
+    other.get_info.return_value.model_key = "other"
+    sdk.list_loaded_models.return_value = [other, target]
     model_handling.unload_model("native-model")
-    assert sdk.llm.call_args_list == [call("native-model"), call()]
-    sdk.llm.return_value.unload.assert_called_once_with()
+    assert sdk.llm.call_args_list == [call("native-model")]
+    assert sdk.list_loaded_models.call_args_list[-1] == call("llm")
+    target.unload.assert_called_once_with()
+    other.unload.assert_not_called()
     sdk.llm.side_effect = OSError("offline")
     answer, stats = model_handling.query_model("Question", "native-model")
     assert answer == ""
     assert stats["stop_reason"] == "error"
     assert stats["tokens_per_second"] == 0.0
+
+
+def test_unload_matches_model_key_and_skips_missing(monkeypatch, caplog):
+    sdk = Mock()
+    monkeypatch.setattr(model_handling, "lmstudio", sdk)
+    by_key = Mock(identifier="native-model:2")
+    by_key.get_info.return_value.model_key = "native-model"
+    sdk.list_loaded_models.return_value = [by_key]
+    model_handling.unload_model("native-model")
+    by_key.unload.assert_called_once_with()
+
+    sdk.list_loaded_models.return_value = []
+    model_handling.unload_model("native-model")
+    assert "is not loaded; nothing to unload" in caplog.text
+    sdk.llm.assert_not_called()  # never loads a model just to unload it
 
 
 def test_native_selection_precedence():
@@ -116,11 +136,13 @@ def test_native_report_and_lifecycle_baseline(monkeypatch, tmp_path):
                 "overall": "80.0",
                 "time": "5.00s",
                 "tokens": "15.0",
+                "counts": '{"one": [1, 2], "two": [3, 3]}',
             }
         ]
     with open("evaluation_summary.csv") as f:
         reader = csv.DictReader(f)
         assert reader.fieldnames == [
+            "model",
             "dataset",
             "correct",
             "total",

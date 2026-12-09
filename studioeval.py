@@ -16,6 +16,19 @@ except ImportError:  # pragma: no cover - fallback when run as standalone script
 logger = logging.getLogger(__name__)
 
 
+def _explicit_args(parser: argparse.ArgumentParser, argv: list[str]) -> set[str]:
+    """Names of the options the user actually gave, as argparse destinations.
+
+    Parsing again with every default suppressed leaves only the given options,
+    so "--sample-size=5" and abbreviations such as "--sample 5" count too.
+    Call after the normal parse, since it changes the parser's defaults.
+    """
+    for action in parser._actions:
+        if action.dest not in ("help", "version"):
+            action.default = argparse.SUPPRESS
+    return set(vars(parser.parse_args(argv)))
+
+
 def main():
     """Main CLI entry point using refactored evaluation orchestrator."""
     parser = argparse.ArgumentParser(description="Evaluate LLMs via LM Studio")
@@ -92,12 +105,7 @@ def main():
     args = parser.parse_args()
 
     # Determine which arguments were explicitly provided by the user
-    cli_explicit_args = set()
-    for arg in sys.argv[1:]:
-        if arg.startswith("--"):
-            # Convert CLI format to internal format
-            arg_name = arg[2:].replace("-", "_")
-            cli_explicit_args.add(arg_name)
+    cli_explicit_args = _explicit_args(parser, sys.argv[1:])
 
     # Setup logging and configuration
     setup_logging(log_level=args.log_level, log_file=args.log_file)

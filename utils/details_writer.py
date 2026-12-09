@@ -68,6 +68,37 @@ class DetailsWriter:
         if self._file is not None:
             self._file.write(json.dumps(record, ensure_ascii=False) + "\n")
 
+    def add(
+        self,
+        *,
+        index: int,
+        question: Any,
+        prompt: str,
+        expected: Any,
+        raw_output: str,
+        extracted: Any,
+        correct: bool,
+        stats: dict[str, Any],
+        item_id: Any = None,
+    ) -> None:
+        """Write one question's record in the shared format."""
+        if self._file is None:
+            return
+        self.write(
+            {
+                "index": index,
+                "id": item_id,
+                "question": question,
+                "prompt": prompt,
+                "expected": expected,
+                "raw_output": raw_output,
+                "extracted": extracted,
+                "correct": correct,
+                "stop_reason": stats.get("stop_reason"),
+                "completion_tokens": stats.get("completion_tokens"),
+            }
+        )
+
     def close(self) -> None:
         if self._file is not None:
             self._file.close()

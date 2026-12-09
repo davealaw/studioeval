@@ -73,7 +73,7 @@ def test_cli_propagates_run_status(monkeypatch, outcome):
     assert run.call_args.args[0].config["OPENAI_GENERATION_PARAMS"] == {
         "temperature": 0.0,
         "top_p": 1.0,
-        "max_tokens": 2000,
+        "max_tokens": 8192,
     }
 
 

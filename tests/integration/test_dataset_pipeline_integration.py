@@ -3,6 +3,7 @@ Integration tests for dataset loading and evaluation pipeline.
 Tests the interaction between dataset registry, evaluators, and data loading.
 """
 
+import csv
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -14,6 +15,18 @@ from core.evaluator import EvaluationOrchestrator
 from core.model_manager import ModelManager
 from implementations.mock_client import MockModelClient
 from tests.fixtures.mock_datasets import MockDatasetLoader
+
+
+def _scored(eval_type, model_id, dataset_path, dataset_name, **kwargs):
+    """A complete dataset result, as a real evaluator returns it."""
+    return {
+        "dataset": dataset_name,
+        "correct": 4,
+        "total": 5,
+        "skipped": 0,
+        "accuracy": 80.0,
+        "tok_per_sec": 12.0,
+    }
 
 
 @pytest.fixture
@@ -234,7 +247,12 @@ class TestModelDatasetPipelineIntegration:
     @patch("models.model_handling.query_model")
     @patch("utils.data_loading.load_json_dataset_with_config")
     def test_model_switching_between_datasets(
-        self, mock_load, mock_query_model, dataset_pipeline_client
+        self,
+        mock_load,
+        mock_query_model,
+        dataset_pipeline_client,
+        monkeypatch,
+        tmp_path,
     ):
         """Test model loading/unloading when switching between datasets."""
 
@@ -285,17 +303,8 @@ class TestModelDatasetPipelineIntegration:
             },
         ]
 
-        with (
-            patch(
-                "eval_datasets.custom.grammar.evaluate_grammar_dataset"
-            ) as mock_grammar,
-            patch(
-                "eval_datasets.huggingface.gsm8k.evaluate_gsm8k_dataset"
-            ) as mock_math,
-        ):
-            mock_grammar.return_value = {"dataset": "grammar_test", "accuracy": 80.0}
-            mock_math.return_value = {"dataset": "math_test", "accuracy": 70.0}
-
+        monkeypatch.chdir(tmp_path)
+        with patch.object(DatasetRegistry, "evaluate_dataset", side_effect=_scored):
             result = orchestrator.run_evaluation(
                 model="test-model", datasets_config=datasets
             )
@@ -311,7 +320,12 @@ class TestModelDatasetPipelineIntegration:
     @patch("models.model_handling.query_model")
     @patch("utils.data_loading.load_json_dataset_with_config")
     def test_multiple_models_same_dataset(
-        self, mock_load, mock_query_model, dataset_pipeline_client
+        self,
+        mock_load,
+        mock_query_model,
+        dataset_pipeline_client,
+        monkeypatch,
+        tmp_path,
     ):
         """Test multiple models evaluating same dataset."""
         mock_load.return_value = MockDatasetLoader.MOCK_DATA["grammar"]
@@ -340,11 +354,8 @@ class TestModelDatasetPipelineIntegration:
         dataset_pipeline_client.load_model = track_load
         dataset_pipeline_client.unload_model = track_unload
 
-        with patch(
-            "eval_datasets.custom.grammar.evaluate_grammar_dataset"
-        ) as mock_eval:
-            mock_eval.return_value = {"dataset": "grammar_test", "accuracy": 90.0}
-
+        monkeypatch.chdir(tmp_path)
+        with patch.object(DatasetRegistry, "evaluate_dataset", side_effect=_scored):
             result = orchestrator.run_evaluation(
                 models=["grammar-model", "test-model"],
                 datasets_config=[
@@ -357,6 +368,9 @@ class TestModelDatasetPipelineIntegration:
             )
 
         assert result is True
+        with open("evaluation_summary.csv") as f:
+            models = [row["model"] for row in csv.DictReader(f)]
+        assert models == ["grammar-model", "test-model"]  # both kept, labelled
 
         # Verify proper model loading/unloading sequence
         load_operations = [op for op in model_operations if op[0] == "load"]

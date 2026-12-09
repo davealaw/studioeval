@@ -8,18 +8,14 @@ not part of the correction.
 import re
 from collections.abc import Iterable
 
-from utils.text_parsing import CODE_FENCE_RX, END_SENTINELS_RX, normalize
+from utils.text_parsing import (
+    CODE_FENCE_RX,
+    END_SENTINELS_RX,
+    normalize,
+    strip_reasoning,
+)
 
 MARKER_RX = re.compile(r"corrected\s*:", re.I)
-THINK_RX = re.compile(
-    r"<\s*(think|analysis|reasoning)\b[^>]*>.*?<\s*/\s*\1\s*>", re.I | re.S
-)
-THINK_CLOSE_RX = re.compile(r"<\s*/\s*(?:think|analysis|reasoning)\s*>", re.I)
-# LM Studio can return a thinking model's reasoning inline in the answer text,
-# ended by this internal separator instead of a closing tag.
-LMSTUDIO_REASONING_END_RX = re.compile(
-    r"__LM_STUDIO_INTERNAL_LSEP_SYNTHETIC_REASONING_END_[0-9A-Za-z]*__"
-)
 # Markdown emphasis, inline code and quotes that wrap the whole answer.
 WRAPPERS = ("**", "__", "*", "_", "`", '"', "'")
 
@@ -62,11 +58,7 @@ def extract_answer(text: str) -> str:
     used (or the whole response if there is none), and only its first
     non-empty line is kept, so trailing explanations are ignored.
     """
-    text = LMSTUDIO_REASONING_END_RX.split(text)[-1]
-    text = THINK_RX.sub("", text)
-    closes = list(THINK_CLOSE_RX.finditer(text))
-    if closes:  # an unclosed or partially captured reasoning block
-        text = text[closes[-1].end() :]
+    text = strip_reasoning(text)
     markers = list(MARKER_RX.finditer(text))
     if markers:
         text = text[markers[-1].end() :]

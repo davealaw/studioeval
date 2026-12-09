@@ -3,6 +3,7 @@ Unit tests for model accuracy summary functionality.
 """
 
 import csv
+import json
 import os
 import tempfile
 from unittest.mock import Mock
@@ -212,6 +213,7 @@ class TestModelAccuracySummary:
                     "overall",
                     "time",
                     "tokens",
+                    "counts",
                 }
                 assert set(fieldnames) == expected_columns
 
@@ -291,3 +293,89 @@ class TestModelAccuracySummary:
         assert len(existing_data["models"]) == 1
         assert existing_data["models"][0] == updated_model_row
         assert existing_data["all_datasets"] == {"datasetA", "datasetB"}
+
+
+def _result(name, correct, total):
+    return {
+        "dataset": name,
+        "correct": correct,
+        "total": total,
+        "skipped": 0,
+        "accuracy": round(correct / total * 100, 2),
+        "tok_per_sec": None,
+    }
+
+
+def _summary_rows():
+    with open("model_accuracy_summary.csv") as f:
+        return list(csv.DictReader(f))
+
+
+def test_rerun_on_some_datasets_keeps_columns_and_reweights_overall(
+    monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    orchestrator = EvaluationOrchestrator(Mock(), Mock())
+    save = orchestrator._save_model_accuracy_summary
+    save("m", [_result("big", 50, 200), _result("small", 10, 10)], 1.0, None)
+    assert _summary_rows()[0]["overall"] == "28.57"  # 60/210
+
+    # Re-run only "small" with a worse score: "big" stays, overall uses both.
+    save("m", [_result("small", 5, 10)], 1.0, None)
+    (row,) = _summary_rows()
+    assert (row["big"], row["small"]) == ("25.0", "50.0")
+    assert row["overall"] == "26.19"  # 55/210, not 50.0 from the re-run alone
+    assert json.loads(row["counts"]) == {"big": [50, 200], "small": [5, 10]}
+
+
+def test_rows_without_counts_warn_and_keep_their_scores(monkeypatch, tmp_path, caplog):
+    monkeypatch.chdir(tmp_path)
+    with open("model_accuracy_summary.csv", "w", newline="") as f:
+        csv.writer(f).writerows(
+            [
+                ["model", "old", "overall", "time", "tokens"],
+                ["m", "90.0", "90.0", "", ""],
+            ]
+        )
+    orchestrator = EvaluationOrchestrator(Mock(), Mock())
+    orchestrator._save_model_accuracy_summary("m", [_result("new", 1, 2)], 1.0, None)
+    (row,) = _summary_rows()
+    assert (row["old"], row["new"], row["overall"]) == ("90.0", "50.0", "50.0")
+    assert "older scores without question counts (old)" in caplog.text
+
+
+def test_evaluation_summary_keeps_every_model(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    orchestrator = EvaluationOrchestrator(Mock(), Mock())
+    orchestrator._save_results("a", [_result("d1", 1, 2)])
+    orchestrator._save_results("b", [_result("d1", 2, 2)])
+    with open("evaluation_summary.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert [(r["model"], r["dataset"], r["correct"]) for r in rows] == [
+        ("a", "d1", "1"),
+        ("b", "d1", "2"),
+    ]
+
+
+def test_failed_dataset_makes_run_unsuccessful(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("core.evaluator.time.sleep", Mock())
+    orchestrator = EvaluationOrchestrator(Mock(), Mock())
+    orchestrator.model_manager.resolve_models.return_value = ["m"]
+    monkeypatch.setattr(
+        orchestrator,
+        "_evaluate_single_dataset",
+        Mock(side_effect=[_result("ok", 1, 1), None]),
+    )
+    configs = [
+        {"eval_type": "grammar", "dataset_path": "x", "dataset_name": "ok"},
+        {"eval_type": "grammar", "dataset_path": "y", "dataset_name": "bad"},
+    ]
+    assert orchestrator.run_evaluation(model="m", datasets_config=configs) is False
+
+
+def test_reserved_dataset_name_is_rejected():
+    orchestrator = EvaluationOrchestrator(Mock(), Mock())
+    config = [{"eval_type": "grammar", "dataset_path": "x", "dataset_name": "counts"}]
+    with pytest.raises(ValueError, match="reserved summary columns"):
+        orchestrator._validate_config_structure(config, "test")

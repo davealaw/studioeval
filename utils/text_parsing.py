@@ -6,11 +6,27 @@ from typing import Optional
 _CONTROL_SPLIT = re.compile(r"<\|")
 
 
+def _marker_regex(marker: str) -> re.Pattern[str]:
+    """Match a marker such as 'Answer:' case-insensitively, also when markdown
+    sits before the colon ('**Answer**:')."""
+    base = marker.strip()
+    if base.endswith(":"):
+        return re.compile(re.escape(base[:-1].rstrip()) + r"[*_\s]*:", re.I)
+    return re.compile(re.escape(base), re.I)
+
+
 def extract_mcq_letter(
     text: str, choices: str = "ABCD", marker: str = "Answer:"
 ) -> str:
     """
     Extract the MCQ letter (A-D/E) from model output.
+
+    Reasoning is removed first. After the last marker, a line that is only a
+    letter (any case, optionally wrapped in brackets, markdown or quotes), or
+    that starts with a capital letter followed by a delimiter ("B) Paris"),
+    wins. Otherwise the first capital letter standing alone as a word is used;
+    without a marker, the last one in the text. Lowercase letters are only
+    accepted on their own, so words such as "a" or "correct" never count.
 
     Args:
         text (str): The model output text
@@ -20,30 +36,28 @@ def extract_mcq_letter(
         str: The extracted letter, uppercased.
              If no valid letter is found, returns an empty string.
     """
-    # 1) Find the last 'Answer:' (case-insensitive)
-    idx = text.lower().rfind(marker.lower())
-    if idx != -1:
-        tail = text[idx + len(marker) :]
+    text = strip_reasoning(text)
+    letters = re.escape(choices.upper())
+    standalone = re.compile(rf"(?<![\w'])([{letters}])(?![\w'])")
 
-        # 2) Stop at control tokens and take just the first line
-        tail = _CONTROL_SPLIT.split(tail, 1)[0]
-        line = tail.splitlines()[0] if "\n" in tail else tail
-        line = line.strip()
+    markers = list(_marker_regex(marker).finditer(text))
+    if markers:
+        tail = _CONTROL_SPLIT.split(text[markers[-1].end() :], 1)[0]
+        line = next((ln for ln in tail.splitlines() if ln.strip()), "")
+        line = line.strip().strip("*_`\"' ")
 
-        # 3) Prefer a clean single-letter on that line (allow () [] and trailing
-        # punctuation).
-        m = re.match(rf"^[\(\[]?\s*([{choices}])\s*[\)\].,:;-]?$", line, re.IGNORECASE)
+        m = re.fullmatch(rf"[\(\[]?\s*([{letters}])\s*[\)\].,:;-]?", line, re.I)
         if m:
             return m.group(1).upper()
-
-        # 4) Fallback within the tail: first occurrence of a valid letter
-        m = re.search(rf"[{choices}]", tail, re.IGNORECASE)
+        m = re.match(rf"[\(\[]?([{letters}])(?=[\)\].,:;\s-]|$)", line)
         if m:
-            return m.group(0).upper()
+            return m.group(1)
+        m = standalone.search(tail)
+        if m:
+            return m.group(1)
 
-    # 5) Global fallback if no marker: last standalone letter anywhere
-    matches = re.findall(rf"\b([{choices}])\b", text, re.IGNORECASE)
-    return matches[-1].upper() if matches else ""
+    matches = standalone.findall(text)
+    return matches[-1] if matches else ""
 
 
 def extract_letter(text: str) -> str:
@@ -87,6 +101,12 @@ END_SENTINELS_RX = re.compile(
 THINK_BLOCK_RX = re.compile(
     r"<\s*(think|analysis|reasoning)\b[^>]*>.*?<\s*/\s*\1\s*>", re.I | re.S
 )
+THINK_CLOSE_RX = re.compile(r"<\s*/\s*(?:think|analysis|reasoning)\s*>", re.I)
+# LM Studio can return a thinking model's reasoning inline in the answer text,
+# ended by this internal separator instead of a closing tag.
+LMSTUDIO_REASONING_END_RX = re.compile(
+    r"__LM_STUDIO_INTERNAL_LSEP_SYNTHETIC_REASONING_END_[0-9A-Za-z]*__"
+)
 ANSWER_RX = re.compile(
     r"^\s*<\s*(answer|final)\b[^>]*>(.*?)<\s*/\s*\1\s*>\s*$", re.I | re.S
 )
@@ -106,6 +126,21 @@ KNOWN_OPENERS = (
     "assistant:",
     "### response:",
 )
+
+
+def strip_reasoning(text: str) -> str:
+    """Remove a thinking model's reasoning so only the final answer remains.
+
+    Handles LM Studio's inline reasoning separator, complete
+    ``<think>``/``<analysis>``/``<reasoning>`` blocks, and an unclosed block
+    whose closing tag is the only one left.
+    """
+    text = LMSTUDIO_REASONING_END_RX.split(text)[-1]
+    text = THINK_BLOCK_RX.sub("", text)
+    closes = list(THINK_CLOSE_RX.finditer(text))
+    if closes:
+        text = text[closes[-1].end() :]
+    return text
 
 
 def clean_llm_output(s: str) -> str:
@@ -144,24 +179,42 @@ def clean_llm_output(s: str) -> str:
     return END_SENTINELS_RX.sub("", s).strip()
 
 
+# A number, allowing thousands separators ("1,250") and a leading minus that
+# is not part of a subtraction ("3-2").
+_NUMBER_RX = re.compile(
+    r"(?:(?<![\d.])-)?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?"
+    r"|(?:(?<![\d.])-)?\.\d+"
+)
+_ANSWER_MARKER_RX = _marker_regex("Answer:")
+
+
+def _to_float(number: str) -> float:
+    return float(number.replace(",", ""))
+
+
 def extract_numeric_answer(text: str) -> Optional[float]:
     """
-    Extracts a numeric answer from model output. Prefers a value after
-    'Answer:' if present, otherwise falls back to the first numeric found.
+    Extracts a numeric answer from model output.
+
+    Reasoning is removed first. The first number after the last 'Answer:'
+    (markdown such as '**Answer:**' and currency symbols are tolerated) is
+    used; without one, the last number in the text, since worked solutions
+    end with the result.
 
     Args:
         text (str): The model output text
     Returns:
         float or None: The extracted numeric value, or None if no numeric value is found
     """
-    # Try to match specifically after "Answer:"
-    match = re.search(r"Answer:\s*(-?\d+(?:\.\d+)?)", text, re.IGNORECASE)
-    if match:
-        return float(match.group(1))
+    text = strip_reasoning(text)
+    markers = list(_ANSWER_MARKER_RX.finditer(text))
+    if markers:
+        match = _NUMBER_RX.search(text, markers[-1].end())
+        if match:
+            return _to_float(match.group(0))
 
-    # Fallback: first numeric in the text
-    nums = re.findall(r"-?\d+(?:\.\d+)?", text)
-    return float(nums[0]) if nums else None
+    numbers = _NUMBER_RX.findall(text)
+    return _to_float(numbers[-1]) if numbers else None
 
 
 # Only used in evaluate_gsm8k_dataset
@@ -173,5 +226,7 @@ def extract_answer_from_solution(solution_text: str) -> Optional[float]:
     Returns:
         float or None: The extracted numeric answer, or None if not found
     """
-    match = re.search(r"####\s*([-+]?[0-9]*\.?[0-9]+)", solution_text)
-    return float(match.group(1)) if match else None
+    match = re.search(
+        r"####\s*([-+]?[0-9][0-9,]*(?:\.[0-9]+)?|[-+]?\.[0-9]+)", solution_text
+    )
+    return _to_float(match.group(1)) if match else None

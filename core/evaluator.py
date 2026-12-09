@@ -20,6 +20,12 @@ from utils.timing_utils import format_duration
 logger = logging.getLogger(__name__)
 
 
+# Summary columns that are not dataset scores. "counts" holds each dataset's
+# correct/total so "overall" stays weighted by question count across runs.
+SUMMARY_FIXED_COLUMNS = ("model", "overall", "time", "tokens", "counts")
+RESULT_FIELDS = ["dataset", "correct", "total", "skipped", "accuracy", "tok_per_sec"]
+
+
 def _format_speed(speed: Optional[float]) -> str:
     """Format a tokens/sec value, showing N/A when it was not measured."""
     return "N/A" if speed is None else f"{speed:.2f}"
@@ -42,6 +48,8 @@ class EvaluationOrchestrator:
         """
         self.model_manager = model_manager or ModelManager()
         self.dataset_registry = dataset_registry or DatasetRegistry()
+        # Per-dataset rows for every model in the current run.
+        self._run_results: list[dict[str, Any]] = []
 
     def run_evaluation(
         self,
@@ -76,7 +84,8 @@ class EvaluationOrchestrator:
             **kwargs: Additional parameters
 
         Returns:
-            True if evaluation completed successfully
+            True if every dataset of every model was evaluated; False if the
+            run could not start or any dataset failed.
         """
         logger.info("-" * 41)
         logger.info("Starting evaluation...\n")
@@ -137,8 +146,10 @@ class EvaluationOrchestrator:
         )
 
         # Evaluate each model
+        self._run_results = []
+        success = True
         for model_id in resolved_models:
-            self._evaluate_single_model(
+            success &= self._evaluate_single_model(
                 model_id=model_id,
                 datasets_to_run=datasets_to_run,  # Pass pre-loaded config
                 sample_size=sample_size,
@@ -148,7 +159,9 @@ class EvaluationOrchestrator:
                 **kwargs,
             )
 
-        return True
+        if not success:
+            logger.error("❌ One or more datasets failed; see the errors above")
+        return success
 
     def _evaluate_single_model(
         self,
@@ -159,7 +172,7 @@ class EvaluationOrchestrator:
         raw_duration: bool = False,
         cli_explicit_args: Optional[set[str]] = None,
         **kwargs: Any,
-    ) -> None:
+    ) -> bool:
         """
         Evaluate a single model on configured datasets.
 
@@ -171,6 +184,9 @@ class EvaluationOrchestrator:
             raw_duration: Output format for duration
             cli_explicit_args: CLI args explicitly set by user
             **kwargs: Additional parameters
+
+        Returns:
+            True if every dataset produced a result.
         """
         logger.info(f"--- Evaluating {model_id} ---")
 
@@ -179,6 +195,7 @@ class EvaluationOrchestrator:
 
         start_time = time.time()
         results: list[dict[str, Any]] = []
+        failed = 0
 
         # Evaluate each dataset (configuration already validated at orchestrator level)
         for dataset_config in datasets_to_run:
@@ -191,19 +208,21 @@ class EvaluationOrchestrator:
                 **kwargs,
             )
 
-            if result:
-                results.append(result)
+            if not result:
+                failed += 1
+                continue
+            results.append(result)
 
-                logger.info(
-                    "✅ "
-                    f"{result['dataset']} accuracy: {result['accuracy']}% "
-                    f"({result['correct']}/{result['total']})"
-                )
-                logger.info(
-                    "📊 "
-                    f"{result['dataset']} average response tokens/sec: "
-                    f"{_format_speed(result['tok_per_sec'])}\n"
-                )
+            logger.info(
+                "✅ "
+                f"{result['dataset']} accuracy: {result['accuracy']}% "
+                f"({result['correct']}/{result['total']})"
+            )
+            logger.info(
+                "📊 "
+                f"{result['dataset']} average response tokens/sec: "
+                f"{_format_speed(result['tok_per_sec'])}\n"
+            )
 
         # Calculate metrics for summaries. A dataset without a speed measurement
         # (the SDK may report none) is left out of the average rather than
@@ -215,7 +234,7 @@ class EvaluationOrchestrator:
         )
 
         # Save results and log summary
-        self._save_results(results)
+        self._save_results(model_id, results)
         self._save_model_accuracy_summary(
             model_id=model_id,
             results=results,
@@ -235,6 +254,7 @@ class EvaluationOrchestrator:
         self.model_manager.unload_model(model_id)
         logger.info("-" * 41 + "\n")
         time.sleep(2)
+        return failed == 0
 
     def _load_datasets_config(
         self,
@@ -322,6 +342,11 @@ class EvaluationOrchestrator:
         # Validate each dataset configuration
         for i, config in enumerate(data):
             self._validate_dataset_config(config, i, source)
+            if config["dataset_name"] in SUMMARY_FIXED_COLUMNS:
+                raise ValueError(
+                    "Dataset names must not use reserved summary columns: "
+                    f"'{config['dataset_name']}' in dataset config #{i + 1}"
+                )
 
         return data
 
@@ -484,24 +509,22 @@ class EvaluationOrchestrator:
             logger.error(f"Failed to evaluate {dataset_name}: {e}")
             return None
 
-    def _save_results(self, results: list[dict[str, Any]]) -> None:
-        """Save evaluation results to CSV."""
+    def _save_results(self, model_id: str, results: list[dict[str, Any]]) -> None:
+        """Save every model's per-dataset results for this run to CSV.
+
+        The file is rewritten after each model so it always holds the whole
+        run so far, one row per model and dataset.
+        """
         if not results:
             return
 
+        self._run_results.extend({"model": model_id, **row} for row in results)
         with open("evaluation_summary.csv", "w", newline="") as csvfile:
-            fieldnames = [
-                "dataset",
-                "correct",
-                "total",
-                "skipped",
-                "accuracy",
-                "tok_per_sec",
-            ]
-            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+            writer = csv.DictWriter(
+                csvfile, fieldnames=["model", *RESULT_FIELDS], extrasaction="ignore"
+            )
             writer.writeheader()
-            for row in results:
-                writer.writerow(row)
+            writer.writerows(self._run_results)
 
         logger.info("📄 Results saved to evaluation_summary.csv")
 
@@ -552,15 +575,6 @@ class EvaluationOrchestrator:
         if not results:
             return
 
-        # Calculate overall accuracy
-        total_correct = sum(r["correct"] for r in results)
-        total_questions = sum(r["total"] for r in results)
-        overall_accuracy = (
-            round((total_correct / total_questions * 100), 2)
-            if total_questions > 0
-            else 0.0
-        )
-
         # Format duration
         if raw_duration:
             time_str = f"{elapsed_time:.2f}s"
@@ -570,6 +584,35 @@ class EvaluationOrchestrator:
         # Load existing data or create new structure
         model_summary_file = "model_accuracy_summary.csv"
         existing_data = self._load_existing_model_summary(model_summary_file)
+        existing_row: dict[str, Any] = next(
+            (m for m in existing_data["models"] if m.get("model") == model_id), {}
+        )
+
+        # Scores from earlier runs are kept, so "overall" covers every dataset
+        # in the row, weighted by its number of questions.
+        counts = self._parse_counts(existing_row.get("counts"))
+        for result in results:
+            counts[result["dataset"]] = [result["correct"], result["total"]]
+        total_questions = sum(total for _, total in counts.values())
+        overall_accuracy = (
+            round(sum(c for c, _ in counts.values()) / total_questions * 100, 2)
+            if total_questions > 0
+            else 0.0
+        )
+        uncounted = sorted(
+            key
+            for key, value in existing_row.items()
+            if key not in SUMMARY_FIXED_COLUMNS
+            and value not in (None, "")
+            and key not in counts
+        )
+        if uncounted:
+            logger.warning(
+                "⚠️ %s has older scores without question counts (%s); "
+                "'overall' covers only the other datasets until they are re-run",
+                model_id,
+                ", ".join(uncounted),
+            )
 
         # Prepare new model row
         model_row = {
@@ -579,6 +622,7 @@ class EvaluationOrchestrator:
             "tokens": None
             if avg_tokens_per_sec is None
             else round(avg_tokens_per_sec, 2),
+            "counts": json.dumps(counts, sort_keys=True),
         }
 
         # Add dataset accuracies
@@ -593,6 +637,25 @@ class EvaluationOrchestrator:
 
         logger.info(f"📄 Model accuracy summary updated in {model_summary_file}")
 
+    @staticmethod
+    def _parse_counts(value: Optional[str]) -> dict[str, list[int]]:
+        """Read a row's {dataset: [correct, total]} column; tolerate bad data."""
+        if not value:
+            return {}
+        try:
+            data = json.loads(value)
+        except (TypeError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        return {
+            str(name): [int(pair[0]), int(pair[1])]
+            for name, pair in data.items()
+            if isinstance(pair, list)
+            and len(pair) == 2
+            and all(isinstance(n, int) and not isinstance(n, bool) for n in pair)
+        }
+
     def _load_existing_model_summary(self, file_path: str) -> dict[str, Any]:
         """Load existing model accuracy summary data."""
         if not os.path.exists(file_path):
@@ -604,7 +667,7 @@ class EvaluationOrchestrator:
                 models = list(reader)
 
                 # Extract all dataset columns (excluding fixed columns)
-                fixed_cols = {"model", "overall", "time", "tokens"}
+                fixed_cols = set(SUMMARY_FIXED_COLUMNS)
                 all_datasets: set[str] = set()
 
                 if models:
@@ -621,12 +684,7 @@ class EvaluationOrchestrator:
     ) -> None:
         """Update existing data with new model results."""
         # Update the set of all datasets
-        model_datasets = set(new_model_row.keys()) - {
-            "model",
-            "overall",
-            "time",
-            "tokens",
-        }
+        model_datasets = set(new_model_row.keys()) - set(SUMMARY_FIXED_COLUMNS)
         existing_data["all_datasets"].update(model_datasets)
 
         # Check if model already exists and update or append
@@ -653,13 +711,15 @@ class EvaluationOrchestrator:
         # Sort datasets alphabetically for consistent column order
         dataset_columns = sorted(data["all_datasets"])
 
-        # Define column order: model, datasets (alphabetical), overall, time, tokens
+        # Column order: model, datasets (alphabetical), overall, time, tokens,
+        # then the per-dataset question counts used for "overall"
         fieldnames = [
             "model",
             *dataset_columns,
             "overall",
             "time",
             "tokens",
+            "counts",
         ]
 
         with open(file_path, "w", newline="") as csvfile:

@@ -67,6 +67,20 @@ class TestMCQExtraction:
             ("No marker here, just C somewhere", "C"),
             ("Answer is (A)", "A"),
             ("Final answer: B", "B"),
+            # Letters inside words or lowercase articles never count
+            ("Answer: The correct option is B", "B"),
+            ("Answer: The answer is C", "C"),
+            ("The answer is C because it is a fruit.", "C"),
+            ("Answer: **B**", "B"),
+            ("**Answer**: (d)", "D"),
+            ("Answer: B) Paris", "B"),
+            ("Answer:\nC", "C"),
+            (
+                "Draft Answer: A__LM_STUDIO_INTERNAL_LSEP_SYNTHETIC_REASONING_END_a1__"
+                "Answer: D",
+                "D",
+            ),
+            ("<think>Answer: A</think>\nAnswer: C", "C"),
         ],
     )
     def test_various_formats(self, text, expected):
@@ -154,9 +168,9 @@ class TestNumericExtraction:
         assert extract_numeric_answer("Answer: 3.14") == 3.14
         assert extract_numeric_answer("Answer: -5") == -5.0
 
-    def test_extract_fallback_first_number(self):
-        """Test fallback to first number found."""
-        assert extract_numeric_answer("The result is 123 and then 456") == 123.0
+    def test_extract_fallback_last_number(self):
+        """Without a marker, the last number (the end of a worked solution) wins."""
+        assert extract_numeric_answer("The result is 123 and then 456") == 456.0
         assert extract_numeric_answer("No marker, just 99.5 here") == 99.5
 
     def test_extract_no_number(self):
@@ -181,7 +195,21 @@ class TestNumericExtraction:
             ("Answer: 0", 0.0),
             ("Answer: 999", 999.0),
             ("Answer: 3.14159", 3.14159),
-            ("Calculate: 2+2=4", 2.0),  # First number
+            ("Calculate: 2+2=4", 4.0),  # Last number
+            ("3-2=1", 1.0),  # Subtraction is not a negative number
+            ("Answer: 1,250", 1250.0),
+            ("Answer: 12,345.6", 12345.6),
+            ("Answer: 3,4", 3.0),
+            ("Answer: $18.", 18.0),
+            ("So 5 boxes hold 20 in total. **Answer:** 20", 20.0),
+            ("**Answer**: 7", 7.0),
+            ("Answer: 9 is a draft.\nWait, recheck.\nAnswer: 12", 12.0),
+            (
+                "Draft Answer: 9__LM_STUDIO_INTERNAL_LSEP_SYNTHETIC_REASONING_END_a1__"
+                "Answer: 12",
+                12.0,
+            ),
+            ("<think>Answer: 9</think>\nAnswer: 12", 12.0),
             ("No Answer: but 7 is here", 7.0),
         ],
     )
@@ -212,6 +240,9 @@ class TestGSM8KExtraction:
         """Test when no #### marker found."""
         solution = "No marker in this solution"
         assert extract_answer_from_solution(solution) is None
+
+    def test_extract_gsm8k_thousands_separator(self):
+        assert extract_answer_from_solution("#### 1,234") == 1234.0
 
     def test_extract_gsm8k_with_spacing(self):
         """Test GSM8K extraction with various spacing."""

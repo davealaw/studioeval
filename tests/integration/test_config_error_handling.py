@@ -69,8 +69,11 @@ class TestConfigFileErrorHandling:
         assert "Configuration validation failed" in caplog.text
         assert "Cannot proceed with evaluation" in caplog.text
 
-    def test_valid_config_file_works_normally(self, orchestrator, tmp_path):
+    def test_valid_config_file_works_normally(
+        self, orchestrator, tmp_path, monkeypatch
+    ):
         """Test that valid config files work normally."""
+        monkeypatch.chdir(tmp_path)  # result CSVs stay out of the repository
         # Create valid config file
         config_data = [
             {
