@@ -30,8 +30,9 @@ class TestLoggingSetup:
         logger = logging.getLogger()
         assert logger.level == logging.DEBUG
 
-    def test_httpx_request_logging(self, capsys, tmp_path, monkeypatch):
-        http_logger = logging.getLogger("httpx")
+    @pytest.mark.parametrize("logger_name", ["httpx", "httpx2"])
+    def test_httpx_request_logging(self, capsys, tmp_path, monkeypatch, logger_name):
+        http_logger = logging.getLogger(logger_name)
         monkeypatch.setattr(http_logger, "level", logging.NOTSET)
         log_file = tmp_path / "http.log"
 

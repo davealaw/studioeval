@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-29
+
+### Fixed
+
+- Routine Hugging Face requests logged by `httpx2` no longer appear at the
+  default INFO level. Warnings and errors remain visible. Use
+  `--log-level DEBUG` to see individual requests.
+
 ## [0.11.0] - 2026-12-08
 
 ### Added
@@ -284,7 +292,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Performance metrics and timing statistics
 - Reproducible evaluations with seed support
 
-[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/davealaw/StudioEval/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/davealaw/StudioEval/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/davealaw/StudioEval/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/davealaw/StudioEval/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/davealaw/StudioEval/compare/v0.8.4...v0.9.0
